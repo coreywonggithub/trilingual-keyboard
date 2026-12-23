@@ -49,16 +49,15 @@ themes, and rewording of a text with AI.
 
 ## Install
 
-*The app file is on its way: it goes on the releases page as soon as it has been tried on a phone.*
-
 1. Download the `.apk` file from the [releases page](https://github.com/coreywonggithub/trilingual-keyboard/releases) on
    your phone and open it. Android asks once whether you allow installing from there.
 2. Follow the setup in the app: turn the keyboard on and choose it.
 3. For dictation, add your own key for a speech service (OpenAI, Groq, Google Gemini and others), or download a model
    that runs on the phone without internet. Typing needs neither.
 
-Needs Android 8 or later. I use it on an OPPO foldable, and used it on a large Samsung before. On other
-phones it is untested.
+Needs Android 8 or later. I use my own copy of this keyboard on an OPPO foldable, and used it on a large Samsung before.
+This shared version is the same keyboard with my personal settings taken out. So far it has only been through the
+automatic tests, not on a phone.
 
 ## Your privacy
 
