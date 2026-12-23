@@ -17,16 +17,19 @@
 package dev.patrickgold.florisboard.ime.text.keyboard
 
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.ime.keyboard.AbstractKeyData
 import dev.patrickgold.florisboard.ime.keyboard.ComputingEvaluator
 import dev.patrickgold.florisboard.ime.keyboard.Key
 import dev.patrickgold.florisboard.ime.keyboard.KeyData
 import dev.patrickgold.florisboard.ime.keyboard.KeyboardMode
 import dev.patrickgold.florisboard.ime.keyboard.computeImageVector
+import dev.patrickgold.florisboard.ime.keyboard.chineseQuoteLabel
 import dev.patrickgold.florisboard.ime.keyboard.computeLabel
 import dev.patrickgold.florisboard.ime.popup.MutablePopupSet
 import dev.patrickgold.florisboard.ime.popup.PopupMapping
 import dev.patrickgold.florisboard.ime.popup.PopupSet
+import dev.patrickgold.florisboard.ime.nlp.pinyin.ZhuyinCodec
 import dev.patrickgold.florisboard.ime.text.key.KeyCode
 import dev.patrickgold.florisboard.ime.text.key.KeyType
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
@@ -249,13 +252,16 @@ class TextKey(override val data: AbstractKeyData) : Key(data) {
             val prefs by FlorisPreferenceStore
             computedPopups.getPopupKeys(prefs.keyboard.keyHintConfiguration()).hint.let { hintData ->
                 if (hintData?.isSpaceKey() == false) {
-                    hintedLabel = hintData.asString(isForDisplay = true)
+                    hintedLabel = evaluator.chineseQuoteLabel(hintData, hintData.asString(isForDisplay = true))
                     computedHintData = hintData
                 } else {
                     hintedLabel = null
                     computedHintData = TextKeyData.UNSPECIFIED
                 }
             }
+        }
+        if (InputProfile.from(evaluator.subtype) == InputProfile.ZHUYIN) {
+            hintedLabel = ZhuyinCodec.daqianHintFor(data.code) ?: hintedLabel
         }
     }
 

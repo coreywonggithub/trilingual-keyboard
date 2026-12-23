@@ -37,7 +37,7 @@ data class DictateLanguage(val code: String, val englishName: String) {
 /**
  * Catalog of the dictation languages ported 1:1 from the legacy Dictate app's
  * `dictate_input_languages` arrays. Users pick a subset in settings (stored comma-separated in
- * `prefs.dictate.inputLanguages`) and cycle through it on the recording bar.
+ * `prefs.dictate.inputLanguages`) and may set one of them as the active one there.
  */
 object DictateLanguages {
     const val DETECT = "detect"
@@ -147,4 +147,40 @@ object DictateLanguages {
     /** Serializes a subset back into the comma-separated pref format. */
     fun serializeSelection(languages: List<DictateLanguage>): String =
         languages.joinToString(",") { it.code }
+
+    /**
+     * The languages this keyboard types, listened for from the start. More can be ticked in the settings.
+     */
+    val SPOKEN = listOf("zh-TW", "yue-HK", "en")
+
+    /** [selectionRaw] with every language of [SPOKEN] in it; what was picked before stays and stays first. */
+    fun withSpoken(selectionRaw: String): String {
+        val picked = parseSelection(selectionRaw).map { it.code }
+        return (picked + SPOKEN).distinct().joinToString(",")
+    }
+
+    /** [selectionRaw] with "detect automatically" in it, first if it was missing. */
+    fun withDetect(selectionRaw: String): String {
+        val picked = parseSelection(selectionRaw).map { it.code }
+        return (if (DETECT in picked) picked else listOf(DETECT) + picked).joinToString(",")
+    }
+
+    /**
+     * More than this many is a wish list, and detecting freely serves that better. The original project draws the
+     * line at six; OpenAI names no limit.
+     */
+    private const val MAX_EXPECTED = 12
+
+    /**
+     * The languages to tell a model that takes a list of them: while "detect automatically" is on, the picked ones.
+     * A single chosen language is a decision and never widened. From the original project (35e543dd, their #99).
+     */
+    fun expectedLanguages(activeCode: String, selectionRaw: String): List<String> {
+        if (activeCode != DETECT) return emptyList()
+        val picked = parseSelection(selectionRaw).map { it.code }.filter { it != DETECT }
+        return if (picked.size in 2..MAX_EXPECTED) picked else emptyList()
+    }
+
+    /** Up to this many entries a tap on the language button steps through them; with more it opens the list. */
+    const val MAX_STEPS = 4
 }

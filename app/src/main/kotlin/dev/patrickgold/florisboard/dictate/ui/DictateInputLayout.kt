@@ -37,8 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.R
-import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.dictate.DictateController
+import dev.patrickgold.florisboard.ime.theme.keyboardAccent
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.florisboard.ime.ImeUiMode
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
@@ -75,8 +75,7 @@ fun DictateInputLayout(
     val prompts by DictateController.prompts.collectAsState()
     val livePromptActive by DictateController.livePromptActive.collectAsState()
     val scrollState = rememberScrollState()
-    val prefs by FlorisPreferenceStore
-    val accent by prefs.theme.accentColor.collectAsState() // follows the user's keyboard accent.
+    val accent = keyboardAccent()
 
     SnyggColumn(
         elementName = FlorisImeUi.Media.elementName,

@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.R
-import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.dictate.DictateController
 import dev.patrickgold.florisboard.dictate.data.history.DictateHistoryEntry
 import dev.patrickgold.florisboard.dictate.data.history.DictateHistoryStore
@@ -48,7 +47,7 @@ import dev.patrickgold.florisboard.ime.ImeUiMode
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
-import dev.patrickgold.jetpref.datastore.model.collectAsState as collectPrefAsState
+import dev.patrickgold.florisboard.ime.theme.keyboardAccent
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.ui.SnyggBox
 import org.florisboard.lib.snygg.ui.SnyggColumn
@@ -73,8 +72,7 @@ fun DictateHistoryLayout(
 ) {
     val context = LocalContext.current
     val keyboardManager by context.keyboardManager()
-    val prefs by FlorisPreferenceStore
-    val accent by prefs.theme.accentColor.collectPrefAsState() // follows the user's keyboard accent.
+    val accent = keyboardAccent()
     // null = not loaded yet (show a spinner), empty list = genuinely no history (#205).
     val entries by remember(context) { DictateHistoryStore.flow(context) }.collectAsState(initial = null)
     val scrollState = rememberScrollState()

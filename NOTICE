@@ -1,3 +1,17 @@
+Trilingual Keyboard
+Copyright 2026 The Trilingual Keyboard Contributors
+
+This is a changed version of Dictate Keyboard. Files were added, changed and removed: the typing of Mandarin and
+Cantonese by Hanyu Pinyin and of Zhuyin, the bar above the keys, the language switcher, the dictation light, the split
+keyboard for folding phones, the settings around them, the app name and the icon. The history of this repository shows
+every change against the version of Dictate Keyboard it started from.
+
+================================================================================
+Dictate Keyboard
+================================================================================
+
+    https://github.com/DevEmperor/DictateKeyboard
+
 Dictate Keyboard
 Copyright 2024-2026 DevEmperor
 

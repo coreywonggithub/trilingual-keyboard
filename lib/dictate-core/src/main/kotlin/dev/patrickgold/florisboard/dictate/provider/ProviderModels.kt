@@ -94,6 +94,11 @@ data class TranscriptionRequest(
     val model: String,
     /** ISO language code, or null / "detect" for auto-detection. */
     val language: String? = null,
+    /**
+     * The languages the recording may be in, for models that take a list ([takesLanguageList]). Only used while
+     * [language] is open: "find out which of these" instead of "which of all there are". Others ignore it.
+     */
+    val expectedLanguages: List<String> = emptyList(),
     /** Optional style/punctuation prompt to bias recognition. */
     val prompt: String? = null,
 )

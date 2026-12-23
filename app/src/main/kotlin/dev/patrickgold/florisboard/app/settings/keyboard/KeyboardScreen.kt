@@ -29,6 +29,7 @@ import dev.patrickgold.florisboard.ime.landscapeinput.LandscapeInputUiMode
 import dev.patrickgold.florisboard.ime.smartbar.IncognitoDisplayMode
 import dev.patrickgold.florisboard.ime.text.key.KeyHintMode
 import dev.patrickgold.florisboard.ime.text.key.UtilityKeyAction
+import dev.patrickgold.florisboard.ime.text.keyboard.SplitKeyboardGeometry
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.jetpref.datastore.ui.DialogSliderPreference
 import dev.patrickgold.jetpref.datastore.ui.ExperimentalJetPrefDatastoreUi
@@ -132,6 +133,39 @@ fun KeyboardScreen() = FlorisScreen {
                 min = 50,
                 max = 150,
                 stepIncrement = 5,
+            )
+            SwitchPreference(
+                prefs.keyboard.splitLayout,
+                modifier = Modifier.settingsSearchAnchor("pref__keyboard__split_layout__label"),
+                title = stringRes(R.string.pref__keyboard__split_layout__label),
+                summary = stringRes(R.string.pref__keyboard__split_layout__summary),
+            )
+            DialogSliderPreference(
+                prefs.keyboard.splitLayoutGap,
+                modifier = Modifier.settingsSearchAnchor("pref__keyboard__split_layout_gap__label"),
+                title = stringRes(R.string.pref__keyboard__split_layout_gap__label),
+                valueLabel = { stringRes(R.string.unit__percent__symbol, "v" to it) },
+                min = SplitKeyboardGeometry.MIN_GAP_PERCENT,
+                max = SplitKeyboardGeometry.MAX_GAP_PERCENT,
+                stepIncrement = 5,
+                visibleIf = { prefs.keyboard.splitLayout isEqualTo true },
+            )
+            DialogSliderPreference(
+                prefs.keyboard.splitLayoutKeySpread,
+                modifier = Modifier.settingsSearchAnchor("pref__keyboard__split_layout_key_spread__label"),
+                title = stringRes(R.string.pref__keyboard__split_layout_key_spread__label),
+                valueLabel = { stringRes(R.string.unit__percent__symbol, "v" to it) },
+                min = SplitKeyboardGeometry.MIN_KEY_SPREAD_PERCENT,
+                max = SplitKeyboardGeometry.MAX_KEY_SPREAD_PERCENT,
+                stepIncrement = 1,
+                visibleIf = { prefs.keyboard.splitLayout isEqualTo true },
+            )
+            SwitchPreference(
+                prefs.keyboard.splitLayoutDuplicateKeys,
+                modifier = Modifier.settingsSearchAnchor("pref__keyboard__split_layout_duplicate_keys__label"),
+                title = stringRes(R.string.pref__keyboard__split_layout_duplicate_keys__label),
+                summary = stringRes(R.string.pref__keyboard__split_layout_duplicate_keys__summary),
+                visibleIf = { prefs.keyboard.splitLayout isEqualTo true },
             )
         }
 

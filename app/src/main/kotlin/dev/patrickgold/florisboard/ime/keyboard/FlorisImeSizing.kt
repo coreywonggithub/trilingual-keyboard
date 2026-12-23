@@ -26,6 +26,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -37,6 +38,7 @@ import dev.patrickgold.florisboard.ime.smartbar.ExtendedActionsPlacement
 import dev.patrickgold.florisboard.ime.smartbar.InlineSuggestionsChipMargin
 import dev.patrickgold.florisboard.ime.smartbar.SmartbarLayout
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyboard
+import dev.patrickgold.florisboard.ime.window.ImeFormFactor
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -79,16 +81,33 @@ object FlorisImeSizing {
         return remember { derivedStateOf { (lastCharactersEvaluator.keyboard as TextKeyboard).rowCount } }
     }
 
+    /**
+     * Whether the bar has the tools, and the words in their place while typing (ToolBar). It began as two bars, hence
+     * the name. A phone on its side keeps the older bar.
+     */
+    @Composable
+    fun twoBarsActive(): Boolean {
+        val prefs by FlorisPreferenceStore
+        val enabled by prefs.smartbar.enabled.collectAsState()
+        val twoBars by prefs.smartbar.twoBars.collectAsState()
+        val rootInsets by LocalWindowController.current.activeRootInsets.collectAsState()
+        return enabled && twoBars && rootInsets.formFactor.typeGuess != ImeFormFactor.Type.PHONE_LANDSCAPE
+    }
+
     @Composable
     fun smartbarRowCountAsState(): State<Int> {
         val prefs by FlorisPreferenceStore
+        val twoBars by rememberUpdatedState(twoBarsActive())
         val smartbarEnabled by prefs.smartbar.enabled.collectAsState()
         val smartbarLayout by prefs.smartbar.layout.collectAsState()
         val extendedActionsExpanded by prefs.smartbar.extendedActionsExpanded.collectAsState()
         val extendedActionsPlacement by prefs.smartbar.extendedActionsPlacement.collectAsState()
         return remember {
             derivedStateOf {
-                if (smartbarEnabled) {
+                if (twoBars) {
+                    // The tools and the words share it.
+                    1
+                } else if (smartbarEnabled) {
                     if (smartbarLayout == SmartbarLayout.SUGGESTIONS_ACTIONS_EXTENDED && extendedActionsExpanded &&
                         extendedActionsPlacement != ExtendedActionsPlacement.OVERLAY_APP_UI) {
                         2

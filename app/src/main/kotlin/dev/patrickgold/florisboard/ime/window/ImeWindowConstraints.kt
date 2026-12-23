@@ -62,7 +62,10 @@ sealed class ImeWindowConstraints(rootInsets: ImeInsets.Root) {
 
     open val baselineRowCount: Float = 4f
     open val smartbarDynamicScalingFactor = 0.20f
-    open val smartbarStaticScalingFactor by calculation { 0.753f - smartbarDynamicScalingFactor }
+    // The trilingual profile controls and dictation action are primary navigation, not a narrow
+    // suggestion strip. Give the Smartbar a slightly taller touch target while keeping its height
+    // inside the normal IME window calculation (so it is never clipped by the host app).
+    open val smartbarStaticScalingFactor by calculation { 0.84f - smartbarDynamicScalingFactor }
 
     open val resizeHandleTouchSize: Dp = 48.dp
     open val resizeHandleTouchOffsetFloating: Dp by calculation { resizeHandleTouchSize / 2 }
@@ -136,7 +139,11 @@ sealed class ImeWindowConstraints(rootInsets: ImeInsets.Root) {
                 ImeFormFactor.Type.TABLET_LANDSCAPE -> 0.35f
                 ImeFormFactor.Type.TABLET_PORTRAIT -> 0.22f
                 ImeFormFactor.Type.PHONE_LANDSCAPE -> 0.47f
-                ImeFormFactor.Type.PHONE_PORTRAIT -> 0.26f
+                // The upstream value plus Dictate's Smartbar is oversized on tall modern phones such
+                // as the largest Galaxy phones. Match a compact Gboard-like default; users can still resize.
+                // Halfway between compact v8 (0.22) and the too-tall v9 (0.242): still roomier than v8,
+                // without consuming the extra ~5% of the screen seen in phone testing.
+                ImeFormFactor.Type.PHONE_PORTRAIT -> 0.23f
             }
             (baselineScreen.height * factor).coerceIn(minKeyboardHeight, maxKeyboardHeight)
         }

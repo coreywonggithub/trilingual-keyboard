@@ -11,15 +11,13 @@
 package dev.patrickgold.florisboard.dictate.ui
 
 import android.os.SystemClock
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -38,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DataUsage
@@ -50,7 +47,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.NewReleases
@@ -81,15 +77,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.patrickgold.florisboard.R
@@ -98,6 +96,7 @@ import dev.patrickgold.florisboard.dictate.DictateController
 import dev.patrickgold.florisboard.dictate.DictateLanguages
 import dev.patrickgold.florisboard.dictate.provider.DictateApiException
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.ime.theme.keyboardAccent
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.delay
 import org.florisboard.lib.compose.stringRes
@@ -112,13 +111,16 @@ import org.florisboard.lib.snygg.ui.rememberSnyggThemeQuery
  * sticky mic button) while [DictateController] is recording or transcribing, so the keyboard itself
  * stays fully visible instead of being replaced by a separate panel.
  *
- * - Recording: a cancel button, an audio-reactive cloud orb + an elapsed `m:ss` timer, and a pause/resume
+ * - Recording: a cancel button, a voice-reactive red dot + an elapsed `m:ss` timer, and a pause/resume
  *   button. The sticky mic (rendered by the Smartbar) stops the recording and starts transcribing.
- * - Transcribing: a spinning icon + label, or a retry indicator while a transient failure is retried.
+ * - Transcribing: a morphing blob + label (blob only on a narrow bar), with a cloud icon while a failure is retried.
  * - Error: the error message, auto-cleared after a few seconds.
+ *
+ * @param showLight false when the living light in the tool bar is on screen too: the dot and the blob then only
+ *  stand in where the words do not fit.
  */
 @Composable
-fun DictateSmartbarUi(state: DictateController.UiState, modifier: Modifier = Modifier) {
+fun DictateSmartbarUi(state: DictateController.UiState, modifier: Modifier = Modifier, showLight: Boolean = true) {
     val arrangement = when {
         state is DictateController.UiState.Recording -> Arrangement.SpaceBetween
         state is DictateController.UiState.Error &&
@@ -127,28 +129,41 @@ fun DictateSmartbarUi(state: DictateController.UiState, modifier: Modifier = Mod
         state is DictateController.UiState.Interrupted -> Arrangement.SpaceBetween
         else -> Arrangement.Center
     }
-    SnyggRow(
-        elementName = FlorisImeUi.SmartbarSharedActionsRow.elementName,
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 6.dp),
-        horizontalArrangement = arrangement,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when (state) {
-            is DictateController.UiState.Recording -> RecordingContent(state)
-            is DictateController.UiState.Transcribing -> TranscribingContent(state)
-            is DictateController.UiState.Rewording -> RewordingContent(state)
-            is DictateController.UiState.Error -> ErrorContent(state)
-            is DictateController.UiState.Interrupted -> InterruptedContent(state)
-            is DictateController.UiState.Promo -> PromoContent(state.kind, state.message)
-            else -> {}
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compact = isCompactDictationBar(maxWidth, LocalDensity.current.fontScale)
+        SnyggRow(
+            elementName = FlorisImeUi.SmartbarSharedActionsRow.elementName,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+            horizontalArrangement = arrangement,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (state) {
+                is DictateController.UiState.Recording -> RecordingContent(state, compact, showLight)
+                is DictateController.UiState.Transcribing -> TranscribingContent(state, compact, showLight)
+                is DictateController.UiState.Rewording -> RewordingContent(state, compact, showLight)
+                is DictateController.UiState.Error -> ErrorContent(state, compact)
+                is DictateController.UiState.Interrupted -> InterruptedContent(state, compact)
+                is DictateController.UiState.Promo -> PromoContent(state.kind, state.message)
+                else -> {}
+            }
         }
     }
 }
 
+/**
+ * Whether the dictation bar has too little room for words. With the mode badges (EN/國/粵) beside it, a folded
+ * phone leaves about 120 dp, less than "Transcribing…" alone needs, so the text was
+ * squeezed. Below the width that delete, dot, timer, language and pause need together, the bar shows a
+ * red dot or blob and plain buttons instead. One limit for every state, so the bar does not switch between
+ * words and shapes halfway through a dictation.
+ */
+internal fun isCompactDictationBar(width: Dp, fontScale: Float): Boolean =
+    width < 210.dp * fontScale.coerceAtLeast(1f)
+
 @Composable
-private fun RecordingContent(state: DictateController.UiState.Recording) {
+private fun RecordingContent(state: DictateController.UiState.Recording, compact: Boolean, showLight: Boolean) {
     val prefs by FlorisPreferenceStore
     val context = LocalContext.current
     val keepScreenAwake by prefs.dictate.keepScreenAwake.collectAsState()
@@ -159,7 +174,7 @@ private fun RecordingContent(state: DictateController.UiState.Recording) {
     // A one-shot flash of the Next button (accent tint + a brief grow) on every segment cut, so the user
     // sees a chunk was sent off (#170).
     val flushCount by DictateController.segmentFlushCount.collectFlowAsState()
-    val accent by prefs.theme.accentColor.collectAsState()
+    val accent = keyboardAccent()
     val nextFlash = remember { Animatable(0f) }
     LaunchedEffect(flushCount) {
         if (flushCount > 0) {
@@ -188,8 +203,10 @@ private fun RecordingContent(state: DictateController.UiState.Recording) {
         )
     }
 
-    // Center: audio-reactive dot + elapsed timer.
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Center: audio-reactive dot + elapsed timer. The narrow bar has room for the dot only.
+    if (compact) {
+        RecordingDot(DictateController.audioLevel, paused = state.paused)
+    } else Row(verticalAlignment = Alignment.CenterVertically) {
         var elapsedMs by remember { mutableLongStateOf(state.accumulatedMs) }
         LaunchedEffect(state.startedAtMs, state.accumulatedMs, state.paused) {
             if (state.paused) {
@@ -201,8 +218,11 @@ private fun RecordingContent(state: DictateController.UiState.Recording) {
                 }
             }
         }
-        RecordingAudioDot(paused = state.paused)
-        Spacer(modifier = Modifier.width(10.dp))
+        if (showLight) {
+            RecordingDot(DictateController.audioLevel, paused = state.paused)
+            // Room for the glow, so it never lies under the timer.
+            Spacer(modifier = Modifier.width(16.dp))
+        }
         SnyggText(text = formatElapsed(elapsedMs))
         // Segmented mode: how many cut segments are transcribing in the background right now.
         if (segmentsInFlight > 0) {
@@ -213,11 +233,14 @@ private fun RecordingContent(state: DictateController.UiState.Recording) {
         }
     }
 
-    // Right group: language chip + (in long-form mode) the "Next segment" button, otherwise the
+    // Right group: the language, if only one is listened for + (in long-form mode) the "Next segment" button, otherwise the
     // pause/resume button — left of the sticky mic. Long-form replaces pause with Next: pausing is
     // redundant there (the Next button / auto-split already handle thought-breaks).
     Row(verticalAlignment = Alignment.CenterVertically) {
-        LanguageChip()
+        // Listening for every language needs no sign. A single one, chosen in the settings, does: it is why a mixed
+        // sentence comes out wrong. Until v190 this was a button, and one stray tap changed every later dictation.
+        val language by prefs.dictate.activeInputLanguage.collectAsState()
+        if (!compact && language != DictateLanguages.DETECT) SnyggText(text = DictateLanguages.of(language).shortCode)
         if (segmented) {
             SnyggIconButton(
                 elementName = FlorisImeUi.SmartbarActionKey.elementName,
@@ -250,128 +273,35 @@ private fun RecordingContent(state: DictateController.UiState.Recording) {
     }
 }
 
-/**
- * Small recording indicator for the Smartbar: a red dot whose size and opacity follow the shared 20 Hz
- * microphone level, so the normal keyboard shows the mic is actually hearing you — without the heavier
- * cloud-orb surface, which stays an opt-in floating-button skin.
- */
+/** The blob, then the words when the bar has room for them. A retry adds a crossed-out cloud. */
 @Composable
-private fun RecordingAudioDot(paused: Boolean) {
-    val level by DictateController.audioLevel.collectFlowAsState()
-    val reactive = if (paused) 0f else level
-    Spacer(
-        modifier = Modifier
-            .size(12.dp)
-            .scale(if (paused) 1f else 0.85f + 0.5f * reactive)
-            .alpha(if (paused) 0.4f else 0.55f + 0.45f * reactive)
-            .clip(CircleShape)
-            .background(Color(0xFFE53935)),
-    )
-}
-
-/**
- * Compact dictation-language selector shown on the recording bar. Tap cycles through the user's
- * selected languages ([prefs.dictate.inputLanguages]); long-press opens a quick picker of that same
- * subset. Auto-detect is shown as a globe; any other language as its short code (DE, EN, …). The
- * choice only matters at transcription time, so switching mid-recording is fine.
- */
-@Composable
-private fun LanguageChip() {
-    val prefs by FlorisPreferenceStore
-    val activeCode by prefs.dictate.activeInputLanguage.collectAsState()
-    val selectionRaw by prefs.dictate.inputLanguages.collectAsState()
-    val selection = remember(selectionRaw) { DictateLanguages.parseSelection(selectionRaw) }
-    val active = remember(activeCode) { DictateLanguages.of(activeCode) }
-    var menuOpen by remember { mutableStateOf(false) }
-
-    // Use the same SnyggIconButton as the cancel/pause buttons so the press ripple and footprint
-    // are identical; the dropdown is anchored to the wrapping box.
-    Box(modifier = Modifier.fillMaxHeight()) {
-        SnyggIconButton(
-            elementName = FlorisImeUi.SmartbarActionKey.elementName,
-            onClick = { DictateController.cycleLanguage() },
-            onLongClick = { if (selection.size > 1) menuOpen = true },
-            modifier = Modifier.fillMaxHeight().aspectRatio(1f),
-        ) {
-            if (active.code == DictateLanguages.DETECT) {
-                SnyggIcon(
-                    imageVector = Icons.Default.Language,
-                    contentDescription = stringRes(R.string.dictate__language_detect),
-                    modifier = Modifier.size(20.dp),
-                )
-            } else {
-                SnyggText(text = active.shortCode)
-            }
-        }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            selection.forEach { lang ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (lang.code == DictateLanguages.DETECT) {
-                                stringRes(R.string.dictate__language_detect)
-                            } else {
-                                lang.displayName()
-                            }
-                        )
-                    },
-                    onClick = {
-                        DictateController.setLanguage(lang.code)
-                        menuOpen = false
-                    },
-                )
-            }
-        }
+private fun TranscribingContent(state: DictateController.UiState.Transcribing, compact: Boolean, showLight: Boolean) {
+    val retrying = state.attempt > 1
+    val text = if (retrying) {
+        stringRes(R.string.dictate__status_retrying, "attempt" to state.attempt)
+    } else {
+        stringRes(R.string.dictate__status_transcribing)
+    }
+    if (showLight || compact) DictationBlob(label = text.takeIf { compact })
+    if (retrying) SnyggIcon(imageVector = Icons.Default.CloudOff, modifier = Modifier.size(18.dp))
+    if (!compact) {
+        Spacer(modifier = Modifier.width(8.dp))
+        SnyggText(text = text)
     }
 }
 
-@Composable
-private fun TranscribingContent(state: DictateController.UiState.Transcribing) {
-    val transition = rememberInfiniteTransition(label = "transcribing")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900)),
-        label = "spin",
-    )
-    val retrying = state.attempt > 1
-    SnyggIcon(
-        imageVector = if (retrying) Icons.Default.CloudOff else Icons.Default.Sync,
-        modifier = Modifier
-            .size(18.dp)
-            .then(if (retrying) Modifier else Modifier.rotate(rotation)),
-    )
-    Spacer(modifier = Modifier.width(10.dp))
-    SnyggText(
-        text = if (retrying) {
-            stringRes(R.string.dictate__status_retrying, "attempt" to state.attempt)
-        } else {
-            stringRes(R.string.dictate__status_transcribing)
-        },
-    )
-}
-
 /**
- * Shown while a rewording/GPT request runs (auto-formatting, auto-apply or live prompt): a spinning
- * icon plus the active prompt's label. Mirrors [TranscribingContent] visually.
+ * Shown while a rewording/GPT request runs (auto-formatting, auto-apply or live prompt): the same blob, with the
+ * active prompt's label when the bar has room for it. Mirrors [TranscribingContent].
  */
 @Composable
-private fun RewordingContent(state: DictateController.UiState.Rewording) {
-    val transition = rememberInfiniteTransition(label = "rewording")
-    val rotation by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(900)),
-        label = "spin",
-    )
-    SnyggIcon(
-        imageVector = Icons.Default.AutoAwesome,
-        modifier = Modifier
-            .size(18.dp)
-            .rotate(rotation),
-    )
-    Spacer(modifier = Modifier.width(10.dp))
-    SnyggText(text = state.label.ifBlank { stringRes(R.string.dictate__status_rewording) })
+private fun RewordingContent(state: DictateController.UiState.Rewording, compact: Boolean, showLight: Boolean) {
+    val text = state.label.ifBlank { stringRes(R.string.dictate__status_rewording) }
+    if (showLight || compact) DictationBlob(label = text.takeIf { compact })
+    if (!compact) {
+        Spacer(modifier = Modifier.width(8.dp))
+        SnyggText(text = text)
+    }
 }
 
 /**
@@ -381,10 +311,13 @@ private fun RewordingContent(state: DictateController.UiState.Rewording) {
  * stay until the user reacts; purely informational ones auto-clear after a few seconds.
  */
 @Composable
-private fun RowScope.ErrorContent(state: DictateController.UiState.Error) {
+private fun RowScope.ErrorContent(state: DictateController.UiState.Error, compact: Boolean) {
     val context = LocalContext.current
     var detailOpen by remember(state) { mutableStateOf(false) }
-    val hasDetail = !state.detail.isNullOrBlank()
+    // The narrow bar cuts or drops the message, so there the popup is always offered and carries it in full.
+    val detail = if (compact) listOfNotNull(state.message, state.detail).filter { it.isNotBlank() }.joinToString("\n\n")
+        else state.detail.orEmpty()
+    val hasDetail = detail.isNotBlank()
     val hasAction = state.action != DictateController.ErrorAction.NONE
     // Real errors are tinted a distinct red so they stand out; informational notices (e.g. "no speech
     // detected", issue #93) use the normal themed Smartbar foreground so they don't look like a failure.
@@ -408,20 +341,27 @@ private fun RowScope.ErrorContent(state: DictateController.UiState.Error) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = errorIcon(state.kind, state.action),
+                imageVector = errorIcon(state),
                 contentDescription = null,
                 tint = errorColor,
                 modifier = Modifier.size(18.dp),
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = state.message,
-                color = errorColor,
-                fontWeight = FontWeight.Medium,
-            )
+            // Narrow and with buttons beside it: icon only, tap it for the message.
+            if (!compact || !hasAction) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = state.message,
+                    color = errorColor,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = if (compact) 12.sp else TextUnit.Unspecified,
+                    lineHeight = if (compact) 15.sp else TextUnit.Unspecified,
+                    maxLines = if (compact) 2 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (detailOpen && hasDetail) {
-            ErrorDetailPopup(detail = state.detail.orEmpty(), onDismiss = { detailOpen = false })
+            ErrorDetailPopup(detail = detail, onDismiss = { detailOpen = false })
         }
     }
 
@@ -473,11 +413,11 @@ private fun RowScope.ErrorContent(state: DictateController.UiState.Error) {
  * recording chip (unified resend path). Both route through [DictateController.sendRetainedAudio].
  */
 @Composable
-private fun RowScope.SendButton(onClick: () -> Unit) {
+private fun SendButton(onClick: () -> Unit, modifier: Modifier = Modifier.fillMaxHeight().aspectRatio(1f)) {
     SnyggIconButton(
         elementName = FlorisImeUi.SmartbarActionKey.elementName,
         onClick = onClick,
-        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        modifier = modifier,
     ) {
         SnyggIcon(
             imageVector = Icons.Default.Refresh,
@@ -488,11 +428,11 @@ private fun RowScope.SendButton(onClick: () -> Unit) {
 
 /** Shared dismiss (✗) button for the resend chips: drops the kept audio and returns to idle. */
 @Composable
-private fun RowScope.DismissButton() {
+private fun DismissButton(modifier: Modifier = Modifier.fillMaxHeight().aspectRatio(1f)) {
     SnyggIconButton(
         elementName = FlorisImeUi.SmartbarActionKey.elementName,
         onClick = { DictateController.dismissRetainedAudio() },
-        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        modifier = modifier,
     ) {
         SnyggIcon(
             imageVector = Icons.Default.Close,
@@ -508,10 +448,12 @@ private fun RowScope.DismissButton() {
  * the same resend path as the error chip.
  */
 @Composable
-private fun RowScope.InterruptedContent(state: DictateController.UiState.Interrupted) {
+private fun RowScope.InterruptedContent(state: DictateController.UiState.Interrupted, compact: Boolean) {
     val context = LocalContext.current
     val rowStyle = rememberSnyggThemeQuery(FlorisImeUi.SmartbarSharedActionsRow.elementName)
-    Row(
+    // Narrow: the three buttons share the whole width, they are what has to be reachable.
+    val button = if (compact) Modifier.weight(1f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f)
+    if (!compact) Row(
         modifier = Modifier.weight(1f).fillMaxHeight().padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -539,15 +481,15 @@ private fun RowScope.InterruptedContent(state: DictateController.UiState.Interru
     SnyggIconButton(
         elementName = FlorisImeUi.SmartbarActionKey.elementName,
         onClick = { DictateController.continueInterruptedRecording(context) },
-        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
+        modifier = button,
     ) {
         SnyggIcon(
             imageVector = Icons.Default.Mic,
             contentDescription = stringRes(R.string.dictate__action_continue_recording),
         )
     }
-    SendButton(onClick = { DictateController.sendRetainedAudio(context) })
-    DismissButton()
+    SendButton(onClick = { DictateController.sendRetainedAudio(context) }, modifier = button)
+    DismissButton(modifier = button)
 }
 
 /** Popup with the full, unabbreviated provider error text (tap-to-expand from the error chip). */
@@ -572,14 +514,16 @@ private fun ErrorDetailPopup(detail: String, onDismiss: () -> Unit) {
 }
 
 /** Kind-specific icon for the error chip; the open-settings action gets a key icon regardless of kind. */
-private fun errorIcon(kind: DictateApiException.Kind?, action: DictateController.ErrorAction): ImageVector = when {
-    action == DictateController.ErrorAction.OPEN_SETTINGS -> Icons.Default.VpnKey
-    kind == DictateApiException.Kind.QUOTA_EXCEEDED -> Icons.Default.DataUsage
-    kind == DictateApiException.Kind.CONTENT_SIZE_LIMIT -> Icons.Default.WarningAmber
-    kind == DictateApiException.Kind.FORMAT_NOT_SUPPORTED -> Icons.Default.GraphicEq
-    kind == DictateApiException.Kind.TIMEOUT -> Icons.Default.Schedule
-    kind == DictateApiException.Kind.NETWORK -> Icons.Default.CloudOff
-    kind == DictateApiException.Kind.SERVER_ERROR -> Icons.Default.CloudOff
+private fun errorIcon(state: DictateController.UiState.Error): ImageVector = when {
+    // Stopped, with the recording kept: the sign of the interrupted recording, not a warning.
+    state.neutral && state.action == DictateController.ErrorAction.RESEND -> Icons.Default.GraphicEq
+    state.action == DictateController.ErrorAction.OPEN_SETTINGS -> Icons.Default.VpnKey
+    state.kind == DictateApiException.Kind.QUOTA_EXCEEDED -> Icons.Default.DataUsage
+    state.kind == DictateApiException.Kind.CONTENT_SIZE_LIMIT -> Icons.Default.WarningAmber
+    state.kind == DictateApiException.Kind.FORMAT_NOT_SUPPORTED -> Icons.Default.GraphicEq
+    state.kind == DictateApiException.Kind.TIMEOUT -> Icons.Default.Schedule
+    state.kind == DictateApiException.Kind.NETWORK -> Icons.Default.CloudOff
+    state.kind == DictateApiException.Kind.SERVER_ERROR -> Icons.Default.CloudOff
     else -> Icons.Default.ErrorOutline
 }
 
@@ -592,9 +536,8 @@ private fun errorIcon(kind: DictateApiException.Kind?, action: DictateController
 @Composable
 private fun PromoContent(kind: DictateController.PromoKind, message: String? = null) {
     val context = LocalContext.current
-    val prefs by FlorisPreferenceStore
     val rowStyle = rememberSnyggThemeQuery(FlorisImeUi.SmartbarSharedActionsRow.elementName)
-    val accent by prefs.theme.accentColor.collectAsState() // follows the user's keyboard accent.
+    val accent = keyboardAccent()
     val leadingIcon = when (kind) {
         DictateController.PromoKind.RATE -> Icons.Default.Star
         DictateController.PromoKind.DONATE -> Icons.Default.Favorite

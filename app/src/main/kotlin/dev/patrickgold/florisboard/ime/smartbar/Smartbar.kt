@@ -23,8 +23,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -35,11 +37,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -56,10 +62,16 @@ import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
+import dev.patrickgold.florisboard.ime.core.InputProfile
+import dev.patrickgold.florisboard.ime.core.parseEnabledInputProfiles
 import dev.patrickgold.florisboard.ime.nlp.NlpInlineAutofill
 import dev.patrickgold.florisboard.dictate.DictateController
 import dev.patrickgold.florisboard.dictate.DictatePromptsLayout
@@ -71,14 +83,17 @@ import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionButton
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionsRow
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.ToggleOverflowPanelAction
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.ime.theme.activeLanguageColors
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.nlpManager
+import dev.patrickgold.florisboard.subtypeManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.florisboard.lib.android.AndroidVersion
 import org.florisboard.lib.compose.horizontalTween
+import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.compose.verticalTween
 import org.florisboard.lib.snygg.ui.SnyggBox
 import org.florisboard.lib.snygg.ui.SnyggColumn
@@ -101,12 +116,90 @@ private val NoExitTransition = ExitTransition.horizontalTween(0)
 private val AnimationTween = tween<Float>(AnimationDuration)
 private val NoAnimationTween = tween<Float>(0)
 
+/** Direct, always-visible profile controls. They occupy the existing Smartbar row, not a new row. */
 @Composable
-fun Smartbar() {
+private fun InputProfileSwitcher() {
+    val prefs by FlorisPreferenceStore
+    val context = LocalContext.current
+    val subtypeManager by context.subtypeManager()
+    val activeSubtype by subtypeManager.activeSubtypeFlow.collectAsState()
+    val subtypes by subtypeManager.subtypesFlow.collectAsState()
+    val activeProfile = InputProfile.from(activeSubtype)
+    val enabledRaw by prefs.localization.enabledInputProfiles.collectAsState()
+    val enabledProfiles = remember(enabledRaw) { parseEnabledInputProfiles(enabledRaw) }
+    val languageColors = activeLanguageColors()
+
+    Row(
+        modifier = Modifier
+            .fillMaxHeight()
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InputProfile.entries.filter(enabledProfiles::contains).forEach { profile ->
+            val isAvailable = subtypes.any(profile::matches)
+            val isActive = activeProfile == profile
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 2.dp, vertical = 4.dp)
+                    .fillMaxHeight()
+                    .widthIn(min = 42.dp)
+                    .background(
+                        color = when {
+                            !isActive -> Color.Transparent
+                            else -> languageColors?.accent ?: MaterialTheme.colorScheme.primaryContainer
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    )
+                    .clickable(enabled = isAvailable) {
+                        subtypeManager.switchToProfile(profile)
+                    }
+                    .alpha(if (isAvailable) 1f else 0.38f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = profile.badge,
+                    // The pure-black borderless keyboard theme does not expose a reliable Material
+                    // onSurface colour here (some palettes resolve it almost black). These three mode
+                    // badges are primary navigation, so keep them unambiguously legible.
+                    color = when {
+                        !isActive -> Color.White.copy(alpha = 0.90f)
+                        languageColors != null -> Color.White
+                        else -> MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 22.sp,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * @param toolBar the bar with the tools and the words in one place (see [ToolBar]). Without it, this is the older
+ *  bar, laid out as the settings say.
+ */
+@Composable
+fun Smartbar(toolBar: (@Composable () -> Unit)? = null) {
     val prefs by FlorisPreferenceStore
     val context = LocalContext.current
     val smartbarEnabled by prefs.smartbar.enabled.collectAsState()
     val extendedActionsPlacement by prefs.smartbar.extendedActionsPlacement.collectAsState()
+    val subtypeManager by context.subtypeManager()
+    val activeSubtype by subtypeManager.activeSubtypeFlow.collectAsState()
+    val activeProfile = InputProfile.from(activeSubtype)
+    val editorInstance by context.editorInstance()
+    val activeContent by editorInstance.activeContentFlow.collectAsState()
+    // True only while a 國/粵/注 profile is actively composing pinyin/zhuyin. The raw reading already
+    // shows inline in the target field via the editor's composing region, so we surface the candidates
+    // in the existing (fixed-height) Smartbar instead of inserting extra rows above it.
+    val showChineseComposition = activeProfile?.usesChineseConversion == true &&
+        activeContent.composingText.isNotBlank()
 
     // Always-on rewording prompt row (ROW layout mode): pinned above the Smartbar so the prompts are
     // permanently visible. The live-prompt chip is always present, so the row shows even with no saved
@@ -128,17 +221,24 @@ fun Smartbar() {
             if (showDictatePromptRow) {
                 DictatePromptRow(dictatePrompts)
             }
-            when (extendedActionsPlacement) {
+            // Chinese candidates replace only the normal main row. The optional expanded-actions row
+            // stays mounted in exactly the same position and height, so beginning or ending Chinese
+            // composition cannot collapse the Smartbar and make the entire keyboard jump vertically.
+            if (toolBar != null) {
+                SnyggColumn(FlorisImeUi.Smartbar.elementName) {
+                    toolBar()
+                }
+            } else when (extendedActionsPlacement) {
                 ExtendedActionsPlacement.ABOVE_CANDIDATES -> {
                     SnyggColumn(FlorisImeUi.Smartbar.elementName) {
                         SmartbarSecondaryRow()
-                        SmartbarMainRow()
+                        SmartbarMainOrChineseCandidatesRow(showChineseComposition)
                     }
                 }
 
                 ExtendedActionsPlacement.BELOW_CANDIDATES -> {
                     SnyggColumn(FlorisImeUi.Smartbar.elementName) {
-                        SmartbarMainRow()
+                        SmartbarMainOrChineseCandidatesRow(showChineseComposition)
                         SmartbarSecondaryRow()
                     }
                 }
@@ -159,7 +259,7 @@ fun Smartbar() {
                         ) {
                             SmartbarSecondaryRow()
                         }
-                        SmartbarMainRow()
+                        SmartbarMainOrChineseCandidatesRow(showChineseComposition)
                     }
                 }
             }
@@ -168,7 +268,18 @@ fun Smartbar() {
 }
 
 @Composable
-private fun SmartbarMainRow(modifier: Modifier = Modifier) {
+private fun SmartbarMainOrChineseCandidatesRow(showChineseComposition: Boolean) {
+    if (showChineseComposition) {
+        ChineseCandidatesBar()
+    } else {
+        SmartbarMainRow()
+    }
+}
+
+@Composable
+private fun SmartbarMainRow(
+    modifier: Modifier = Modifier,
+) {
     val prefs by FlorisPreferenceStore
     val context = LocalContext.current
     val keyboardManager by context.keyboardManager()
@@ -392,21 +503,27 @@ private fun SmartbarMainRow(modifier: Modifier = Modifier) {
     ) {
         when (smartbarLayout) {
             SmartbarLayout.SUGGESTIONS_ONLY -> {
-                if (showDictatePromptStrip) {
-                    DictatePromptStrip(dictatePrompts, modifier = Modifier.fillMaxSize())
-                } else if (shouldShowInlineSuggestionsUi) {
-                    InlineSuggestionsUi(inlineSuggestions)
-                } else {
-                    CandidatesRow()
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (showDictatePromptStrip) {
+                        DictatePromptStrip(dictatePrompts, modifier = Modifier.fillMaxSize())
+                    } else if (shouldShowInlineSuggestionsUi) {
+                        InlineSuggestionsUi(inlineSuggestions)
+                    } else {
+                        CandidatesRow()
+                    }
                 }
+                InputProfileSwitcher()
             }
 
             SmartbarLayout.ACTIONS_ONLY -> {
-                if (shouldShowInlineSuggestionsUi) {
-                    InlineSuggestionsUi(inlineSuggestions)
-                } else {
-                    QuickActionsRow(FlorisImeUi.SmartbarSharedActionsRow.elementName)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    if (shouldShowInlineSuggestionsUi) {
+                        InlineSuggestionsUi(inlineSuggestions)
+                    } else {
+                        QuickActionsRow(FlorisImeUi.SmartbarSharedActionsRow.elementName)
+                    }
                 }
+                InputProfileSwitcher()
             }
 
             SmartbarLayout.SUGGESTIONS_ACTIONS_SHARED -> {
@@ -414,10 +531,12 @@ private fun SmartbarMainRow(modifier: Modifier = Modifier) {
                     SharedActionsToggle()
                     CenterContent()
                     StickyAction()
+                    InputProfileSwitcher()
                 } else {
                     StickyAction()
                     CenterContent()
                     SharedActionsToggle()
+                    InputProfileSwitcher()
                 }
             }
 
@@ -426,10 +545,12 @@ private fun SmartbarMainRow(modifier: Modifier = Modifier) {
                     ExtendedActionsToggle()
                     CenterContent()
                     StickyAction()
+                    InputProfileSwitcher()
                 } else {
                     StickyAction()
                     CenterContent()
                     ExtendedActionsToggle()
+                    InputProfileSwitcher()
                 }
             }
         }

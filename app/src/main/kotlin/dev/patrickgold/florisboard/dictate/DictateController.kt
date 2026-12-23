@@ -24,9 +24,13 @@ import android.widget.Toast
 import android.content.Intent
 import android.net.Uri
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.R
@@ -37,6 +41,7 @@ import dev.patrickgold.florisboard.dictate.audio.AudioDecode
 import dev.patrickgold.florisboard.dictate.audio.AudioLevelSmoother
 import dev.patrickgold.florisboard.dictate.audio.BluetoothMicRouter
 import dev.patrickgold.florisboard.dictate.audio.LiveSpeechSplitter
+import dev.patrickgold.florisboard.dictate.audio.MicLoss
 import dev.patrickgold.florisboard.dictate.audio.Pcm16Resampler
 import dev.patrickgold.florisboard.dictate.audio.RecordingController
 import dev.patrickgold.florisboard.dictate.audio.SpeechGate
@@ -55,6 +60,7 @@ import dev.patrickgold.florisboard.dictate.provider.OpenAiCompatibleClient
 import dev.patrickgold.florisboard.dictate.provider.RealtimeApi
 import dev.patrickgold.florisboard.dictate.provider.RealtimeCallbacks
 import dev.patrickgold.florisboard.dictate.provider.RealtimeClient
+import dev.patrickgold.florisboard.dictate.provider.RealtimeRequest
 import dev.patrickgold.florisboard.dictate.provider.RealtimeSession
 import dev.patrickgold.florisboard.dictate.provider.ProviderAccount
 import dev.patrickgold.florisboard.dictate.provider.ProviderPreset
@@ -63,19 +69,27 @@ import dev.patrickgold.florisboard.dictate.provider.TranscriptionApi
 import dev.patrickgold.florisboard.dictate.provider.TranscriptionRequest
 import dev.patrickgold.florisboard.dictate.overlay.AccessibilitySink
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.keyboardManager
-import dev.patrickgold.florisboard.lib.util.AppVersionUtils
+import dev.patrickgold.florisboard.subtypeManager
+import dev.patrickgold.florisboard.diagnostics.FlightLog
+import dev.patrickgold.florisboard.ime.text.keyboard.TypingTelemetry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -170,7 +184,7 @@ object DictateController {
 
     /** Why an audio file is being kept for a one-tap re-send (drives the unified resend chip copy/tint). */
     enum class RetainReason {
-        /** A transcription/rewording failed; the kept audio can be retried (in-memory, cache file). */
+        /** A transcription/rewording failed or was stopped; the kept audio can be retried (in-memory, cache file). */
         FAILED,
 
         /** The keyboard closed mid-recording; the finalized audio was persisted to survive process death. */
@@ -197,8 +211,7 @@ object DictateController {
 
     /**
      * Which one-time nudge is being shown. RATE/DONATE are usage-gated (see [maybePromptForReview]);
-     * CHANGELOG is shown right after an app update (see [maybePromptChangelog]) and opens the in-app
-     * "What's new" dialog instead of a web page.
+     * CHANGELOG is not used in this version.
      */
     enum class PromoKind { RATE, DONATE, CHANGELOG, FLOATING_BUTTON, MILESTONE }
 
@@ -209,13 +222,6 @@ object DictateController {
      */
     enum class OutputTarget { IME, OVERLAY }
 
-    /**
-     * Temporary debug switch to preview the "Dictate was updated" Smartbar nudge. When true, the nudge
-     * is offered on every keyboard open (the real version gate never triggers on debug builds, whose
-     * version name carries an unparseable suffix). MUST be false for any committed/shipped build.
-     */
-    private const val DEBUG_FORCE_CHANGELOG_NUDGE = false
-
     /** Forces the floating-button spotlight regardless of gates (testing only). MUST be false for shipped builds. */
     private const val DEBUG_FORCE_FB_SPOTLIGHT = false
 
@@ -223,8 +229,69 @@ object DictateController {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    private val _state = MutableStateFlow<UiState>(UiState.Idle)
+    private val _state = NotedState()
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** The state, with every change noted in the [FlightLog]. */
+    private class NotedState {
+        private val flow = MutableStateFlow<UiState>(UiState.Idle)
+        var value: UiState
+            get() = flow.value
+            set(new) {
+                val old = flow.value
+                flow.value = new
+                if (old == new) return
+                FlightLog.dictation(old.nameForLog(), new.nameForLog(), working = new.isWorking())
+                if (new.isWorking()) watchForAbandonedWork()
+            }
+
+        fun asStateFlow(): StateFlow<UiState> = flow.asStateFlow()
+        suspend fun collect(collector: FlowCollector<UiState>): Nothing = flow.collect(collector)
+    }
+
+    /** Whether something should come of this state by itself, without another tap. */
+    private fun UiState.isWorking() = this is UiState.Transcribing || this is UiState.Rewording
+
+    private fun UiState.nameForLog(): String = when (this) {
+        is UiState.Transcribing -> if (attempt > 1) "Transcribing#$attempt" else "Transcribing"
+        is UiState.Error -> "Error:${kind ?: if (neutral) "neutral" else "other"}"
+        else -> javaClass.simpleName
+    }
+
+    private var abandonedWorkJob: Job? = null
+    private var segmentStopJob: Job? = null
+
+    private fun workUnderWay(): Boolean = listOf(startJob, transcribeJob, rewordJob, segmentStopJob)
+        .any { it?.isCompleted == false } || segmentJobs.any { !it.isCompleted }
+
+    /**
+     * The last safety net: "transcribing" or "rewording" with no job left that could ever end it is let go after a
+     * few seconds, and noted, instead of staying on the screen until someone restarts the phone.
+     */
+    private fun watchForAbandonedWork() {
+        FlightLog.details = {
+            "start=$startJob transcribe=$transcribeJob reword=$rewordJob segments=${segmentJobs.size} " +
+                "recorder=${recorder != null} realtime=${realtimeSession != null} target=$outputTarget"
+        }
+        scope.launch {
+            if (abandonedWorkJob?.isActive == true) return@launch
+            abandonedWorkJob = scope.launch {
+                var misses = 0
+                while (_state.value.isWorking() && misses < ABANDONED_AFTER_LOOKS) {
+                    delay(ABANDONED_LOOK_MS)
+                    misses = if (_state.value.isWorking() && !workUnderWay()) misses + 1 else 0
+                }
+                if (misses >= ABANDONED_AFTER_LOOKS) {
+                    FlightLog.note("let-go", "state" to _state.value.nameForLog())
+                    _pendingPrompts.value = emptyList()
+                    _state.value = UiState.Idle
+                }
+            }
+        }
+    }
+
+    private const val ABANDONED_LOOK_MS = 2_000L
+    private const val ABANDONED_AFTER_LOOKS = 2
 
     private val _prompts = MutableStateFlow<List<PromptModel>>(emptyList())
     /** The user's saved prompts (shared `prompts.db`), refreshed via [refreshPrompts]; drives the Smartbar prompt chips. */
@@ -310,17 +377,25 @@ object DictateController {
     private var screenOffReceiver: BroadcastReceiver? = null
     private var screenOffContext: Context? = null
 
-    /** The in-flight transcription coroutine, cancellable via the stop button (see [cancelTranscription]). */
+    /** The in-flight transcription coroutine, cancellable via the stop button (see [stopRequest]). */
     private var transcribeJob: Job? = null
+
+    /** The recording [transcribeJob] works on, so a tap on stop can keep it. Null for a realtime dictation. */
+    private var recordingInFlight: RecordingInFlight? = null
 
     // The in-flight manual rewording coroutine (a prompt chip / "Send"), so the stop button can abort it
     // mid-generation (issue #192). The post-transcription rewording chain instead runs inside
-    // [transcribeJob]; [cancelRewording] cancels whichever is active.
+    // [transcribeJob]; [stopRequest] cancels whichever is active.
     private var rewordJob: Job? = null
 
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private var btRouter: BluetoothMicRouter? = null
+    /** Watches for a microphone being unplugged or switched off, while recording. */
+    private var deviceWatch: Pair<AudioManager, AudioDeviceCallback>? = null
+    private var micSwapJob: Job? = null
+    private var micSwaps = 0
+    private var silenceNoted = false
 
     /** When true, the next finished recording is fed to the rewording model instead of committed. */
     private var livePromptArmed = false
@@ -413,6 +488,11 @@ object DictateController {
     // commit the already-streamed text. Short — the text is already on screen; we only wait for the tail.
     private const val REALTIME_FINALIZE_TIMEOUT_MS = 1_200L
 
+    /** A headset that goes away reports several devices gone; decide once, when that is over. */
+    private const val MIC_SETTLE_MS = 250L
+    /** A microphone that is still lost after this many changes will not come back with another one. */
+    private const val MAX_MIC_SWAPS = 3
+
     /** 20 Hz is responsive for a voice indicator while avoiding a display-rate UI loop. */
     private const val AUDIO_LEVEL_SAMPLE_MS = 50L
 
@@ -431,9 +511,9 @@ object DictateController {
             is UiState.Recording -> stopAndTranscribe(context)
             // Tapping the mic while transcribing or rewording aborts it (the button shows a stop icon,
             // see the ComputingEvaluator) — e.g. after accidentally sending a prompt (issue #192).
-            is UiState.Transcribing -> cancelTranscription()
-            is UiState.Rewording -> cancelRewording()
+            is UiState.Transcribing, is UiState.Rewording -> stopRequest(context)
             else -> {
+                if (startUnderWay()) return
                 outputTarget = target
                 startRecording(context)
             }
@@ -484,7 +564,7 @@ object DictateController {
         scope.launch { prefs.dictate.activeInputLanguage.set(next.code) }
     }
 
-    /** Sets the active dictation language explicitly (from the recording bar's language picker). */
+    /** Sets the active dictation language explicitly (from the big dictation panel's language picker). */
     fun setLanguage(code: String) {
         scope.launch { prefs.dictate.activeInputLanguage.set(code) }
     }
@@ -591,12 +671,14 @@ object DictateController {
 
     /** Aborts an in-progress recording and returns to idle (cancel button / leaving the keyboard). */
     fun cancelRecording() {
+        // Cancelled, not forgotten: until the job has finished unwinding it still counts as a start under
+        // way, and [startRecording] waits for it.
         startJob?.cancel()
-        startJob = null
         recorder?.cancel()
         recorder = null
         // Long-form segmented (#170): abort the background segment transcriptions; the realtime cleanup
         // below removes the progressively-shown preview text (segmented reuses realtimeShown/Context).
+        val piecesDropped = segmentedActive
         if (segmentedActive) {
             segmentJobs.forEach { it.cancel() }
             segmentJobs.clear()
@@ -620,7 +702,7 @@ object DictateController {
         _pendingPrompts.value = emptyList()
         // Cancelling a continued recording also throws away the carried-over interrupted segment.
         discardCarryOver()
-        if (_state.value is UiState.Recording) {
+        if (_state.value is UiState.Recording || piecesDropped && _state.value is UiState.Transcribing) {
             _state.value = UiState.Idle
         }
     }
@@ -668,34 +750,46 @@ object DictateController {
     }
 
     /**
-     * Aborts an in-flight transcription (stop button shown on the mic while transcribing). Cancels the
-     * network coroutine, drops the audio (handled in the job's finally) and returns to idle. No-op
-     * outside the transcribing state, so a tap can never interrupt a rewording request.
+     * The stop button (issue #192) while a dictation is transcribed or reworded, or a prompt is applied by hand
+     * ([rewordJob]). It gives up the request, not the recording: that stays behind the same "send again" button a
+     * failure gets, until it is sent, dropped, or a new dictation starts. Until v188 a stop deleted it. Not kept for
+     * a password or incognito field, with the resend button switched off, or once the words are in the field. The
+     * idea is from the original project (19ad38af, their #437).
      */
-    fun cancelTranscription() {
-        if (_state.value !is UiState.Transcribing) return
-        transcribeJob?.cancel()
-        transcribeJob = null
-        _pendingPrompts.value = emptyList()
-        _state.value = UiState.Idle
-    }
-
-    /**
-     * Aborts an in-flight rewording (the stop button shown on the mic while rewording, issue #192).
-     * Covers both a manually applied prompt ([rewordJob]) and the post-transcription / live-prompt
-     * rewording chain that runs inside [transcribeJob]. Cancelling before the model answer is committed
-     * leaves the field untouched — for a "reword the selection" prompt the original text stays selected
-     * and intact. No-op outside the rewording state.
-     */
-    fun cancelRewording() {
-        if (_state.value !is UiState.Rewording) return
+    private fun stopRequest(context: Context) {
+        val stopped = recordingInFlight
+        recordingInFlight = null
         rewordJob?.cancel()
         rewordJob = null
         transcribeJob?.cancel()
         transcribeJob = null
         _pendingPrompts.value = emptyList()
-        _state.value = UiState.Idle
+        val worthKeeping = stopped?.takeOver()
+        val kept = worthKeeping == true && retainFailedAudio(stopped.file, stopped.wasLive, stopped.seconds)
+        if (worthKeeping != null && !kept) {
+            if (retained?.file == stopped.file) retained = null
+            stopped.file.delete()
+        }
+        FlightLog.note("stopped", "kept" to kept)
+        _state.value = if (kept) {
+            UiState.Error(
+                message = context.getString(R.string.dictate__stopped_recording_kept),
+                action = ErrorAction.RESEND,
+                neutral = true,
+            )
+        } else {
+            UiState.Idle
+        }
     }
+
+    /**
+     * Whether a recording is still starting, or a cancelled start is still unwinding. The state only turns to
+     * Recording at the very end of [startJob], after audio focus and the Bluetooth microphone (up to 2.5 s). A
+     * second start inside that window (a double tap on the mic) used to open a second microphone: the later one
+     * took [recorder], and nothing would ever stop the earlier one until the process died. From upstream
+     * (30c2caba, their issue #147).
+     */
+    private fun startUnderWay(): Boolean = startJob?.isCompleted == false
 
     /**
      * Starts a recording. [seedAccumulatedMs] pre-fills the elapsed timer (and the credited length) with
@@ -704,6 +798,7 @@ object DictateController {
      */
     private fun startRecording(context: Context, seedAccumulatedMs: Long = 0L) {
         if (_state.value is UiState.Recording) return
+        if (startUnderWay()) return
         // Starting a fresh recording supersedes any kept audio (a failed retry or an interrupted
         // recording the user chose not to send), so drop it instead of leaving a stale offer behind.
         // A continuation keeps its carry-over (seeded above), so only drop it for a normal start.
@@ -737,7 +832,14 @@ object DictateController {
                     segmentVad != null -> { val v = segmentVad!!; { pcm, len -> v.feed(pcm, len) } }
                     else -> null
                 }
-                recorder = RecordingController(appContext).also { it.start(audioSource, pcmSink) }
+                // Nothing should be left here by now. If anything ever is, it is a microphone nobody would stop
+                // again once it is overwritten, so it is stopped instead.
+                recorder?.cancel()
+                micSwaps = 0
+                silenceNoted = false
+                recorder = RecordingController(appContext).also {
+                    it.start(audioSource, pcmSink) { loss -> scope.launch { replaceMicrophone(appContext, loss) } }
+                }
                 if (prefs.dictate.skipSilentRecordings.get()) {
                     // Hide the one-time native VAD/session setup behind the user's recording time.
                     scope.launch { SpeechGate.prewarm(appContext) }
@@ -748,12 +850,23 @@ object DictateController {
                 _livePromptActive.value = livePromptArmed
                 if (segmented) initSegmented(appContext)
                 registerScreenOffReceiver(appContext)
+                watchInputDevices(appContext)
             } catch (t: Throwable) {
+                // Whatever this start had already opened goes with it. Only forgetting [recorder] left the
+                // microphone running whenever something after `start` threw, and a realtime stream opened ahead
+                // of a busy microphone stayed connected.
+                runCatching { recorder?.cancel() }
                 recorder = null
+                realtimeCancelled = true
+                realtimeSession?.cancel()
+                realtimeSession = null
+                realtimeClosed = null
                 segmentVad?.release()
                 segmentVad = null
                 _livePromptActive.value = false
                 cleanupAudioRouting()
+                // Cancelled by [cancelRecording] rather than failed: nothing to report back to the user.
+                if (!isActive) return@launch
                 _state.value = UiState.Error(
                     // Most common cause is the missing RECORD_AUDIO permission (granted in onboarding).
                     appContext.getString(R.string.dictate__error_recording_failed, t.message ?: ""),
@@ -917,10 +1030,13 @@ object DictateController {
             ?: preset.defaultTranscriptionModel
             ?: "gpt-4o-mini-transcribe"
         val appContext = context.applicationContext
+        // V61: automatic detection sends no source-language restriction. An explicitly selected
+        // Dictate language is retained only as a recognition hint, never as a translation order.
+        val effectiveLanguage = effectiveTranscriptionLanguage(appContext)
         // History metadata (issue #140), resolved once so the success (capture) and EVERY failure path —
         // including the early returns below (no key / model not downloaded) — log the same info.
         val historyProviderName = account.displayName.ifBlank { preset.displayName }
-        val historyLanguage = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT } ?: ""
+        val historyLanguage = effectiveLanguage.orEmpty()
         val historySource = if (outputTarget == OutputTarget.OVERLAY) DictateHistorySource.OVERLAY else source
         // Logs the failed dictation with its audio (safety net, issue #140) unless this is a replay, then
         // drops the cache file. Async so the early-return callers don't block.
@@ -963,10 +1079,30 @@ object DictateController {
         // Live prompt is consumed by this transcription only (the next recording is normal again).
         val live = livePromptArmed
         livePromptArmed = false
+        val inFlight = RecordingInFlight(
+            audioFile, live, recordedSeconds,
+            mayBeKept = replayHistoryId == null && !isSensitiveDictationField(appContext),
+        )
+        recordingInFlight = inFlight
         val coroutineScheduledNanos = SystemClock.elapsedRealtimeNanos()
         transcribeJob = scope.launch {
             var keepAudio = false
             var outcome = "failed"
+            suspend fun failUnexpectedly(t: Throwable) {
+                FlightLog.problem("dictation-failed", t)
+                outcome = "unexpectedError"
+                _pendingPrompts.value = emptyList()
+                keepAudio = retainFailedAudio(audioFile, live, recordedSeconds)
+                if (replayHistoryId == null) {
+                    recordFailedHistory(appContext, audioFile, account.providerId, historyProviderName, model, historyLanguage, recordedSeconds, historySource)
+                }
+                _state.value = UiState.Error(
+                    message = appContext.getString(R.string.dictate__error_unknown),
+                    kind = DictateApiException.Kind.UNKNOWN,
+                    action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
+                    detail = t.message?.takeIf { it.isNotBlank() },
+                )
+            }
             try {
                 logLatency(latencyTrace, "coroutineStarted", coroutineScheduledNanos)
                 reconcileActiveLanguage() // correct a stale active language before it's read for the request
@@ -992,16 +1128,25 @@ object DictateController {
                 // and formats together (cloud chat models only, never the on-device engine).
                 val chatAudio = account.transcriptionViaChat &&
                     preset.transcriptionApi != TranscriptionApi.LOCAL_ONDEVICE
+                val expectedLanguages = if (chatAudio) emptyList() else expectedLanguages()
+                FlightLog.note(
+                    "asked", "model" to model, "language" to effectiveLanguage,
+                    "languages" to expectedLanguages.joinToString(","), "seconds" to recordedSeconds,
+                )
                 val request = TranscriptionRequest(
                     audioFile = audioFile,
                     model = model,
+                    expectedLanguages = expectedLanguages,
                     // Null for "detect" so the provider auto-detects; otherwise the chosen code. For the
                     // chat-audio path the language goes into the instruction (readable name) instead.
-                    language = if (chatAudio) null else prefs.dictate.activeInputLanguage.get()
-                        .takeIf { it != DictateLanguages.DETECT },
+                    language = if (chatAudio) null else effectiveLanguage,
                     // Non-chat: style/punctuation prompt biases recognition (roadmap 2.4 / 4.11).
                     // Chat-audio: the full instruction (language + style + all auto-formatting) in one go.
-                    prompt = if (chatAudio) buildChatAudioInstruction(appContext) else transcriptionStylePrompt(),
+                    prompt = if (chatAudio) {
+                        buildChatAudioInstruction(appContext, effectiveLanguage)
+                    } else {
+                        SpeechContext.forFile(model, effectiveLanguage, transcriptionStylePrompt(effectiveLanguage))
+                    },
                 )
                 val providerStartedNanos = SystemClock.elapsedRealtimeNanos()
                 val result = if (preset.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE) {
@@ -1045,7 +1190,7 @@ object DictateController {
                 val finalizeStartedNanos = SystemClock.elapsedRealtimeNanos()
                 finalizeAndCommit(
                     appContext,
-                    result.text,
+                    SpeechContext.withoutEcho(result.text),
                     recordedSeconds,
                     live,
                     alreadyFormatted = chatAudio,
@@ -1055,10 +1200,15 @@ object DictateController {
                 logLatency(latencyTrace, "finalizeCompleted", finalizeStartedNanos)
                 outcome = "success"
             } catch (c: CancellationException) {
-                // User aborted via the stop button: discard quietly (state set by cancelTranscription),
-                // never show an error. The audio is dropped in the finally block.
-                outcome = "cancelled"
-                throw c
+                // User aborted via the stop button: end quietly. The state is set and the recording taken over
+                // by [stopRequest]. While this job is still active nobody stopped it: something inside gave up, and
+                // that is a failure like any other.
+                if (isActive) {
+                    failUnexpectedly(c)
+                } else {
+                    outcome = "cancelled"
+                    throw c
+                }
             } catch (e: DictateApiException) {
                 outcome = "apiError"
                 _pendingPrompts.value = emptyList()
@@ -1072,23 +1222,47 @@ object DictateController {
                 }
                 _state.value = apiError(e, appContext, canResend = keepAudio)
             } catch (t: Throwable) {
-                outcome = "unexpectedError"
-                _pendingPrompts.value = emptyList()
-                keepAudio = retainFailedAudio(audioFile, live, recordedSeconds)
-                if (replayHistoryId == null) {
-                    recordFailedHistory(appContext, audioFile, account.providerId, historyProviderName, model, historyLanguage, recordedSeconds, historySource)
-                }
-                _state.value = UiState.Error(
-                    message = appContext.getString(R.string.dictate__error_unknown),
-                    kind = DictateApiException.Kind.UNKNOWN,
-                    action = if (keepAudio) ErrorAction.RESEND else ErrorAction.NONE,
-                    detail = t.message?.takeIf { it.isNotBlank() },
-                )
+                failUnexpectedly(t)
             } finally {
-                if (!keepAudio) audioFile.delete()
+                inFlight.finish(keep = keepAudio)
+                if (recordingInFlight === inFlight) recordingInFlight = null
                 logLatency(latencyTrace, "terminal:$outcome")
             }
         }
+    }
+
+    /**
+     * What is left to do once the words are in the field: the last dictation, the statistics, the history. It runs to
+     * its end even when the mic is tapped meanwhile, and nothing that goes wrong here may keep dictation from
+     * finishing: until v187 a failure left "rewording" on the screen (see ShieldedPreferences.kt).
+     */
+    private suspend fun rememberAndCount(
+        context: Context,
+        text: String,
+        recordedSeconds: Long,
+        capture: HistoryCapture?,
+        reworded: Boolean,
+    ) = withContext(NonCancellable) {
+        try {
+            rememberLastDictation(text)
+            if (capture?.isReplay != true) {
+                DictateStats.recordDictation(prefs, text, recordedSeconds)
+                if (recordedSeconds > 0L) creditAudioSeconds(recordedSeconds)
+            }
+            recordHistory(context, text, recordedSeconds, capture, reworded = reworded)
+            discardRetainedAudio()
+        } catch (t: Throwable) {
+            FlightLog.problem("not-remembered", t)
+        }
+    }
+
+    /** One polishing step that may fail: then the text stays as it was. A tap on stop still stops everything. */
+    private suspend fun orKeep(text: String, step: suspend () -> String): String = try {
+        step()
+    } catch (t: Throwable) {
+        currentCoroutineContext().ensureActive()
+        FlightLog.problem("rewording-skipped", t)
+        text
     }
 
     /**
@@ -1122,7 +1296,20 @@ object DictateController {
             applyPendingPrompts(appContext, processed)
         }
         // Deterministic find-and-replace dictionary (issue #129), applied right before insert.
-        val outputText = prefs.dictate.customMappings.get().apply(finalText)
+        // V16 final script guard: provider ASR and cleanup models can both default Chinese to Simplified.
+        // Normalize only Traditional-target profiles/languages, after every model pass but before the
+        // user's exact replacements, so English/code-switching remains untouched and mappings still win.
+        val effectiveLanguage = capture?.language?.takeIf { it.isNotBlank() }
+            ?: effectiveTranscriptionLanguage(appContext)
+        val inputProfile = activeInputProfile(appContext)
+        val autoDetect = prefs.dictate.activeInputLanguage.get() == DictateLanguages.DETECT
+        val traditional = TraditionalChineseNormalizer.normalize(
+            finalText,
+            DictationProfilePolicy.traditionalVariant(effectiveLanguage, inputProfile, autoDetect),
+            cornerQuotes = prefs.localization.chineseCornerQuotes.get(),
+        )
+        val outputText = prefs.dictate.customMappings.get().apply(traditional)
+        recordingInFlight?.deliver()
         if (finalizeViaComposing) {
             // Realtime (#128): replace the live-streamed preview with the finished (reworded) result via the
             // minimal diff, then honor auto-enter — instead of committing on top of the preview.
@@ -1147,13 +1334,7 @@ object DictateController {
             // (Gemini's Compose box, WebViews). Don't flash a false green check — stash the text so the
             // user can recover it via Reinsert, and surface an error instead of "success".
             if (!committed && outputTarget == OutputTarget.OVERLAY && outputText.isNotEmpty()) {
-                rememberLastDictation(outputText)
-                if (capture?.isReplay != true) {
-                    DictateStats.recordDictation(prefs, outputText, recordedSeconds)
-                    if (recordedSeconds > 0L) creditAudioSeconds(recordedSeconds)
-                }
-                recordHistory(appContext, outputText, recordedSeconds, capture, reworded = live)
-                discardRetainedAudio()
+                rememberAndCount(appContext, outputText, recordedSeconds, capture, reworded = live)
                 _state.value = UiState.Error(
                     message = appContext.getString(R.string.dictate__error_overlay_insert_failed),
                 )
@@ -1161,13 +1342,12 @@ object DictateController {
             }
         }
         // Re-insert safety net (issue #111) + lifetime stats (issue #142) + history log (issue #140).
-        rememberLastDictation(outputText)
-        if (capture?.isReplay != true) {
-            DictateStats.recordDictation(prefs, outputText, recordedSeconds)
-            if (recordedSeconds > 0L) creditAudioSeconds(recordedSeconds)
+        if (outputTarget == OutputTarget.IME) {
+            TypingTelemetry.dictation(outputText, recordedSeconds, reworded = finalText != rawText, prompted = live)
         }
-        recordHistory(appContext, outputText, recordedSeconds, capture, reworded = live)
-        discardRetainedAudio()
+        rememberAndCount(appContext, outputText, recordedSeconds, capture, reworded = live)
+        // Stopped by a tap in the meantime: the state is no longer ours, a new recording may already be running.
+        currentCoroutineContext().ensureActive()
         _state.value = UiState.Idle
         if (outputTarget != OutputTarget.IME || !showMilestoneNudge(appContext)) {
             maybePromptForReview()
@@ -1207,7 +1387,20 @@ object DictateController {
         val account = transcriptionAccount()
         val preset = presetFor(account)
         val model = account.realtimeModel.takeIf { it.isNotBlank() } ?: preset.defaultRealtimeModel ?: return null
-        val language = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT }
+        val language = effectiveTranscriptionLanguage(appContext)
+        val request = RealtimeRequest(
+            model = model,
+            language = language,
+            languages = if (language != null) listOf(language) else expectedLanguages(),
+            prompt = realtimeTranscriptionPrompt(language),
+            keywords = transcriptionKeywords(),
+        )
+        val traditionalVariant = DictationProfilePolicy.traditionalVariant(
+            language,
+            activeInputProfile(appContext),
+            prefs.dictate.activeInputLanguage.get() == DictateLanguages.DETECT,
+        )
+        val cornerQuotes = prefs.localization.chineseCornerQuotes.get()
         realtimeFinal.setLength(0)
         realtimeFailed = false
         realtimeCancelled = false
@@ -1219,10 +1412,13 @@ object DictateController {
         // Type the growing transcript live into the field, applying only the minimal diff each time (#128).
         fun showLive(full: String) {
             if (realtimeCancelled) return   // a late callback must not re-add text after a cancel
-            _interimText.value = full
-            runCatching { sink(appContext).setDictationPreview(full, realtimeShown.toString()) }
+            // OpenAI may stream Simplified Han even with a zh-tw language hint. Normalize every preview,
+            // not just the final commit, so the user never watches Simplified text flicker into place.
+            val displayed = TraditionalChineseNormalizer.normalize(full, traditionalVariant, cornerQuotes)
+            _interimText.value = displayed
+            runCatching { sink(appContext).setDictationPreview(displayed, realtimeShown.toString()) }
             realtimeShown.setLength(0)
-            realtimeShown.append(full)
+            realtimeShown.append(displayed)
         }
         val callbacks = object : RealtimeCallbacks {
             override fun onPartial(text: String) {
@@ -1244,7 +1440,7 @@ object DictateController {
             override fun onError(t: Throwable) { realtimeFailed = true }
             override fun onClosed() { closed.complete(Unit) }
         }
-        val session = runCatching { RealtimeClient.open(api, account.apiKey, model, language, callbacks) }
+        val session = runCatching { RealtimeClient.open(api, account.apiKey, request, callbacks) }
             .getOrElse { realtimeFailed = true; null } ?: return null
         realtimeSession = session
         val targetRate = RealtimeClient.sampleRateFor(api)
@@ -1282,6 +1478,18 @@ object DictateController {
         _state.value = UiState.Transcribing()
         val appContext = context.applicationContext
         transcribeJob = scope.launch {
+            fun fallBackToRecording(t: Throwable) {
+                FlightLog.problem("realtime-failed", t)
+                _interimText.value = ""
+                runCatching { sink(appContext).clearDictationPreview(realtimeShown.toString()) }
+                realtimeShown.setLength(0)
+                if (wavFile != null && wavFile.exists() && wavFile.length() > 0L) {
+                    livePromptArmed = live
+                    transcribe(context, wavFile, recordedSeconds, gate = false)
+                } else {
+                    _state.value = UiState.Error(appContext.getString(R.string.dictate__error_unknown))
+                }
+            }
             try {
                 runCatching { session?.finish() }
                 // Wait briefly for the provider to flush the last words (ends early if it closes), then
@@ -1316,23 +1524,16 @@ object DictateController {
                     providerId = rtAccount.providerId,
                     providerName = rtAccount.displayName.ifBlank { rtPreset.displayName },
                     model = rtModel,
-                    language = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT } ?: "",
+                    language = effectiveTranscriptionLanguage(appContext).orEmpty(),
                     source = DictateHistorySource.REALTIME,
                 )
                 finalizeAndCommit(appContext, transcript, recordedSeconds, live, alreadyFormatted = false, finalizeViaComposing = true, capture = rtCapture)
                 wavFile?.delete()
             } catch (c: CancellationException) {
-                throw c
+                if (!isActive) throw c // stopped by a tap; otherwise something inside gave up
+                fallBackToRecording(c)
             } catch (t: Throwable) {
-                _interimText.value = ""
-                runCatching { sink(appContext).clearDictationPreview(realtimeShown.toString()) }
-                realtimeShown.setLength(0)
-                if (wavFile != null && wavFile.exists() && wavFile.length() > 0L) {
-                    livePromptArmed = live
-                    transcribe(context, wavFile, recordedSeconds, gate = false)
-                } else {
-                    _state.value = UiState.Error(appContext.getString(R.string.dictate__error_unknown))
-                }
+                fallBackToRecording(t)
             }
         }
     }
@@ -1447,7 +1648,7 @@ object DictateController {
         segmentRecordedSeconds = recordedSecondsOf(_state.value)
         _segmentedRecording.value = false
         _state.value = UiState.Transcribing()
-        scope.launch {
+        segmentStopJob = scope.launch {
             val assigned = segmentMutex.withLock {
                 val i = segmentNextIndex++
                 val activeRecorder = recorder
@@ -1549,7 +1750,7 @@ object DictateController {
             providerId = account.providerId,
             providerName = account.displayName.ifBlank { preset.displayName },
             model = model,
-            language = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT } ?: "",
+            language = effectiveTranscriptionLanguage(appContext).orEmpty(),
             source = DictateHistorySource.KEYBOARD,
         )
         finalizeAndCommit(
@@ -1574,10 +1775,12 @@ object DictateController {
         val preset = presetFor(account)
         val model = account.transcriptionModel.takeIf { it.isNotBlank() }
             ?: preset.defaultTranscriptionModel ?: "gpt-4o-mini-transcribe"
-        val language = prefs.dictate.activeInputLanguage.get().takeIf { it != DictateLanguages.DETECT }
-        val style = transcriptionStylePrompt()
+        val language = effectiveTranscriptionLanguage(appContext)
+        val style = SpeechContext.forFile(model, language, transcriptionStylePrompt(language))
         val prompt = continuity.takeLast(200).trim().let { if (it.isEmpty()) style else "$it $style".trim() }
-        val request = TranscriptionRequest(audioFile = wav, model = model, language = language, prompt = prompt)
+        val request = TranscriptionRequest(
+            audioFile = wav, model = model, language = language, expectedLanguages = expectedLanguages(), prompt = prompt,
+        )
         return try {
             val result = if (preset.transcriptionApi == TranscriptionApi.LOCAL_ONDEVICE) {
                 if (!LocalModelManager.isInstalled(appContext, model)) return null
@@ -1599,7 +1802,7 @@ object DictateController {
                     fallback.transcribe(request)
                 }
             }
-            result.text
+            SpeechContext.withoutEcho(result.text)
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -1688,8 +1891,9 @@ object DictateController {
      * prompt) and re-credits the recorded seconds towards the nudges. No-op unless we are idle/showing
      * one of the resend chips and a usable file exists. Interrupted audio is claimed (its persisted
      * marker cleared) up front, so a crash mid-transcription cannot re-offer the same recording.
+     * [target] is where the tap came from, which need not be where the dictation was started.
      */
-    fun sendRetainedAudio(context: Context) {
+    fun sendRetainedAudio(context: Context, target: OutputTarget = OutputTarget.IME) {
         if (_state.value !is UiState.Error && _state.value !is UiState.Interrupted &&
             _state.value !is UiState.Idle
         ) return
@@ -1700,6 +1904,7 @@ object DictateController {
             return
         }
         if (r.reason == RetainReason.INTERRUPTED) scope.launch { clearInterruptedAudioPref() }
+        outputTarget = target
         livePromptArmed = r.wasLive
         // A user-initiated resend of already-captured audio is sent as-is (no silence gate — issue #93).
         transcribe(context, r.file, r.seconds, gate = false)
@@ -1767,7 +1972,7 @@ object DictateController {
      * showing with a usable file.
      */
     fun continueInterruptedRecording(context: Context) {
-        if (_state.value !is UiState.Interrupted) return
+        if (_state.value !is UiState.Interrupted || startUnderWay()) return
         val r = retained
         if (r == null || r.reason != RetainReason.INTERRUPTED || !r.file.exists() || r.file.length() == 0L) {
             discardRetainedAudio()
@@ -2140,6 +2345,9 @@ object DictateController {
 
     // --- Rate / Donate nudges (roadmap 9.7/9.8) -------------------------------------------------
 
+    /** Off in this fork: the original asks people to rate and support Dictate Keyboard itself. */
+    private val ASK_FOR_REVIEW = false
+
     /**
      * Shows a one-time rate or donate nudge in the Smartbar once the user has accumulated enough
      * transcribed audio, mirroring the legacy app: rate after [RATE_THRESHOLD_SECONDS], donate after
@@ -2148,7 +2356,7 @@ object DictateController {
      * Called when the keyboard appears so it never interrupts an in-flight recording/transcription.
      */
     fun maybePromptForReview() {
-        if (_state.value !is UiState.Idle) return
+        if (!ASK_FOR_REVIEW || _state.value !is UiState.Idle) return
         val total = prefs.dictate.totalAudioSeconds.get()
         val kind = when {
             total > DONATE_THRESHOLD_SECONDS && !prefs.dictate.hasDonated.get() -> PromoKind.DONATE
@@ -2176,23 +2384,6 @@ object DictateController {
             context.getString(R.string.dictate__promo_milestone_time, "${milestone.value / 60}h")
         DictateStats.Milestone.Kind.DICTATIONS ->
             context.getString(R.string.dictate__promo_milestone_count, NumberFormat.getIntegerInstance().format(milestone.value))
-    }
-
-    /**
-     * Shows a one-time "Dictate was updated" nudge in the Smartbar right after an app update, so users
-     * who rarely open the settings still learn about new versions and can jump straight to the changelog.
-     * Tapping it opens the app, where the "What's new" dialog appears (it shares the same
-     * [AppVersionUtils.shouldShowChangelog] gate). A dedicated per-version flag
-     * ([dev.patrickgold.florisboard.app.AppPrefs.Dictate.changelogNudgeVersion]) keeps the keyboard nudge
-     * from reappearing without suppressing the in-app dialog, and vice versa. No-op unless idle.
-     */
-    fun maybePromptChangelog(context: Context) {
-        if (_state.value !is UiState.Idle) return
-        if (!DEBUG_FORCE_CHANGELOG_NUDGE) {
-            if (!AppVersionUtils.shouldShowChangelog(context, prefs)) return
-            if (prefs.dictate.changelogNudgeVersion.get() == BuildConfig.VERSION_NAME) return
-        }
-        _state.value = UiState.Promo(PromoKind.CHANGELOG)
     }
 
     /**
@@ -2338,21 +2529,27 @@ object DictateController {
         _state.value = UiState.Rewording(prompt.name ?: appContext.getString(R.string.dictate__status_rewording))
         // Store the job so the stop button can abort this reword mid-generation (issue #192).
         rewordJob = scope.launch {
+            fun fail(t: Throwable) {
+                FlightLog.problem("prompt-failed", t)
+                _state.value = UiState.Error(
+                    message = appContext.getString(R.string.dictate__error_rewording_failed),
+                    kind = DictateApiException.Kind.UNKNOWN,
+                    detail = t.message?.takeIf { it.isNotBlank() },
+                )
+            }
             try {
                 val text = requestReword(raw, input, prompt.reasoningEffort, prompt.reasoningEffortCustom)
                 // commitText replaces the active selection if any, else inserts at the cursor.
                 sink.commitText(text)
                 _state.value = UiState.Idle
             } catch (e: CancellationException) {
-                throw e // stop button pressed: cancelRewording already reset the state, leave the field as-is
+                // Stop button pressed: [stopRequest] already reset the state, leave the field as-is.
+                if (!isActive) throw e
+                fail(e)
             } catch (e: DictateApiException) {
                 _state.value = apiError(e, appContext, canResend = false)
             } catch (t: Throwable) {
-                _state.value = UiState.Error(
-                    message = appContext.getString(R.string.dictate__error_rewording_failed),
-                    kind = DictateApiException.Kind.UNKNOWN,
-                    detail = t.message?.takeIf { it.isNotBlank() },
-                )
+                fail(t)
             } finally {
                 rewordJob = null
             }
@@ -2371,6 +2568,7 @@ object DictateController {
             }
             is UiState.Transcribing, is UiState.Rewording -> Unit
             else -> {
+                if (startUnderWay()) return
                 livePromptArmed = true
                 startRecording(context)
             }
@@ -2393,9 +2591,9 @@ object DictateController {
         if (prefs.dictate.autoFormattingEnabled.get()) {
             _state.value = UiState.Rewording(context.getString(R.string.dictate__status_formatting))
             // Hint the model with the readable language name ("German"), or "unknown" for auto-detect.
-            val languageName = DictateLanguages.englishNameFor(prefs.dictate.activeInputLanguage.get())
+            val languageName = DictateLanguages.englishNameFor(effectiveTranscriptionLanguage(context))
             val formatPrompt = DictatePromptDefaults.buildAutoFormattingPrompt(languageName, text)
-            val formatted = runCatching { requestRewordRaw(formatPrompt) }.getOrDefault(text)
+            val formatted = orKeep(text) { requestRewordRaw(formatPrompt) }
             // Safety net (#124): on (near-)empty input the model sometimes echoes the formatting prompt
             // itself instead of returning nothing. If the result looks like that prompt, discard it and keep
             // the original text — the master prompt must never land in the field.
@@ -2414,9 +2612,10 @@ object DictateController {
             val instruction = p.prompt.orEmpty()
             if (instruction.isBlank()) continue
             _state.value = UiState.Rewording(p.name ?: context.getString(R.string.dictate__status_rewording))
-            text = runCatching {
-                requestReword(instruction, if (p.requiresSelection) text else null, p.reasoningEffort, p.reasoningEffortCustom)
-            }.getOrDefault(text)
+            val before = text
+            text = orKeep(before) {
+                requestReword(instruction, if (p.requiresSelection) before else null, p.reasoningEffort, p.reasoningEffortCustom)
+            }
         }
         return text
     }
@@ -2443,9 +2642,10 @@ object DictateController {
                 continue
             }
             _state.value = UiState.Rewording(p.name ?: context.getString(R.string.dictate__status_rewording))
-            result = runCatching {
-                requestReword(raw, if (p.requiresSelection) result else null, p.reasoningEffort, p.reasoningEffortCustom)
-            }.getOrDefault(result)
+            val before = result
+            result = orKeep(before) {
+                requestReword(raw, if (p.requiresSelection) before else null, p.reasoningEffort, p.reasoningEffortCustom)
+            }
         }
         return result
     }
@@ -2526,16 +2726,40 @@ object DictateController {
      * user's custom words (roadmap 11.12) are appended on top of whichever style prompt is active, so
      * names/jargon are spelled correctly even with the predefined punctuation prompt or with none.
      */
-    private fun transcriptionStylePrompt(): String? {
-        val base = when (prefs.dictate.stylePromptSelection.get()) {
+    private fun transcriptionStylePrompt(languageCode: String?): String? =
+        DictatePromptDefaults.appendCustomWords(
+            transcriptionStyleBasePrompt(languageCode),
+            prefs.dictate.customWords.get(),
+        )
+
+    /** Custom vocabulary as literal realtime keyword hints; wire-level validation happens in the client. */
+    private fun transcriptionKeywords(): List<String> =
+        prefs.dictate.customWords.get()
+            .split(',', '\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    /**
+     * OpenAI describes the realtime prompt as recording context rather than a hard formatting command.
+     * It describes the mix of languages this keyboard is made for, while the local final guard remains
+     * the deterministic authority for Traditional script.
+     */
+    private fun realtimeTranscriptionPrompt(languageCode: String?): String =
+        listOfNotNull(
+            SpeechContext.LANGUAGE_MIX,
+            transcriptionStyleBasePrompt(languageCode),
+        ).joinToString("\n\n")
+
+    /** Style prompt without the appended custom-word glossary, used as realtime recognition context. */
+    private fun transcriptionStyleBasePrompt(languageCode: String?): String? =
+        when (prefs.dictate.stylePromptSelection.get()) {
             DictatePromptDefaults.SELECTION_PREDEFINED ->
-                DictatePromptDefaults.punctuationPromptFor(prefs.dictate.activeInputLanguage.get())
+                DictatePromptDefaults.punctuationPromptFor(languageCode)
             DictatePromptDefaults.SELECTION_CUSTOM ->
                 prefs.dictate.stylePromptCustom.get().takeIf { it.isNotBlank() }
             else -> null
         }
-        return DictatePromptDefaults.appendCustomWords(base, prefs.dictate.customWords.get())
-    }
 
     /**
      * The instruction sent alongside the audio in the single-call multimodal path (issue #130). Folds
@@ -2544,16 +2768,25 @@ object DictateController {
      * auto-formatting rules and the user's auto-apply prompts. The client prepends a "transcribe, return
      * only the text" preamble.
      */
-    private suspend fun buildChatAudioInstruction(context: Context): String {
-        val parts = mutableListOf<String>()
-        val langCode = prefs.dictate.activeInputLanguage.get()
-        if (langCode != DictateLanguages.DETECT) {
-            // Source-language hint only (not an output directive) so it never fights a "translate to X"
-            // rewording prompt — the weaker models otherwise just echo the spoken language.
-            DictateLanguages.englishNameFor(langCode)?.takeIf { it.isNotBlank() }
-                ?.let { parts.add("The audio is spoken in $it.") }
+    private suspend fun buildChatAudioInstruction(context: Context, languageCode: String?): String {
+        val parts = mutableListOf(
+            "Detect the language or languages actually spoken in the audio. Preserve each language " +
+                "and all natural code-switching exactly; never translate between languages. English " +
+                "must remain English. Write Mandarin in Taiwan Traditional Chinese. Write Cantonese " +
+                "as natural colloquial Hong Kong Traditional Chinese, not formal Mandarin or Standard " +
+                "Written Chinese.",
+        )
+        if (languageCode != null) {
+            // A manually selected source language remains a recognition prior, never a translation order.
+            DictateLanguages.englishNameFor(languageCode)?.takeIf { it.isNotBlank() }
+                ?.let {
+                    parts.add(
+                        "Recognition hint: $it is expected, but this is not an instruction to translate. " +
+                            "If the audio contains another language, preserve what is actually spoken.",
+                    )
+                }
         }
-        transcriptionStylePrompt()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        chatAudioStylePrompt()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
         // Formatting/rewording is folded in only when the user has rewording enabled (mirrors
         // postProcessTranscript's gating), so single-call output matches the two-call output.
         if (prefs.dictate.rewordingEnabled.get()) {
@@ -2567,6 +2800,39 @@ object DictateController {
         }
         return parts.joinToString("\n\n")
     }
+
+    /**
+     * The dedicated STT punctuation prompt is an example sentence in the selected language. Reusing a
+     * Chinese example with a multimodal chat model strongly biases it to translate English into Chinese,
+     * so the single-call path uses a neutral instruction while preserving custom style text and glossary.
+     */
+    private fun chatAudioStylePrompt(): String? {
+        val base = when (prefs.dictate.stylePromptSelection.get()) {
+            DictatePromptDefaults.SELECTION_PREDEFINED ->
+                "Use natural capitalization and punctuation appropriate to each language actually spoken."
+            DictatePromptDefaults.SELECTION_CUSTOM ->
+                prefs.dictate.stylePromptCustom.get().takeIf { it.isNotBlank() }
+            else -> null
+        }
+        return DictatePromptDefaults.appendCustomWords(base, prefs.dictate.customWords.get())
+    }
+
+    private fun activeInputProfile(context: Context): InputProfile? = runCatching {
+        InputProfile.from(context.subtypeManager().value.activeSubtype)
+    }.getOrNull()
+
+    /** The languages to name to a model that takes a list; empty while one language is chosen. */
+    private fun expectedLanguages(): List<String> = DictateLanguages.expectedLanguages(
+        activeCode = prefs.dictate.activeInputLanguage.get(),
+        selectionRaw = prefs.dictate.inputLanguages.get(),
+    )
+
+    /** Explicit Dictate language becomes a hint; automatic detection sends no source-language hint. */
+    private fun effectiveTranscriptionLanguage(context: Context): String? =
+        DictationProfilePolicy.effectiveLanguage(
+            prefs.dictate.activeInputLanguage.get(),
+            activeInputProfile(context),
+        )
 
     /** The active transcription provider's stored credentials (keyring). */
     private fun transcriptionAccount(): ProviderAccount {
@@ -2621,7 +2887,79 @@ object DictateController {
         }
     }
 
+    /**
+     * Notices a microphone that goes away while recording. Only a removal counts, never a new device: that is the
+     * user's choice for the next dictation, not a reason to change this one.
+     */
+    private fun watchInputDevices(appContext: Context) {
+        if (deviceWatch != null) return
+        val manager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val watch = object : AudioDeviceCallback() {
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                val used = recorder?.inputDeviceId()
+                val ours = removedDevices.any {
+                    // With a headset the platform may go on naming the built-in microphone (measured upstream), so
+                    // there any headset microphone going away counts.
+                    it.isSource && (it.id == used ||
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && btRouter?.isActive == true)
+                }
+                if (ours) replaceMicrophone(appContext, loss = null)
+            }
+        }
+        runCatching { manager.registerAudioDeviceCallback(watch, Handler(Looper.getMainLooper())) }
+            .onSuccess { deviceWatch = manager to watch }
+    }
+
+    /**
+     * The microphone of the running recording is gone ([loss] is null when its device was removed): puts another one
+     * under it, or ends the dictation like a tap on stop when there is none, so what was said until then is kept.
+     */
+    private fun replaceMicrophone(appContext: Context, loss: MicLoss?) {
+        val active = recorder ?: return
+        fun stillRecording() = recorder === active && _state.value is UiState.Recording
+        if (!stillRecording() || micSwapJob?.isActive == true) return
+        if (loss == MicLoss.SILENT && btRouter?.isActive != true) {
+            // The phone's own microphone: another app has it, or the phone mutes a quiet room. Either way it comes
+            // back by itself, and opening it again would only cut a gap.
+            if (!silenceNoted) FlightLog.note("mic-silent", "takenByOther" to active.silencedByAnotherApp())
+            silenceNoted = true
+            return
+        }
+        val reason = loss?.name ?: "REMOVED"
+        if (micSwaps >= MAX_MIC_SWAPS) {
+            if (loss != MicLoss.FAILING) return
+            FlightLog.note("mic-gone", "after" to reason)
+            stopAndTranscribe(appContext)
+            return
+        }
+        micSwaps++
+        micSwapJob = scope.launch {
+            val startedAt = SystemClock.elapsedRealtime()
+            delay(MIC_SETTLE_MS)
+            if (!stillRecording()) return@launch
+            btRouter?.deactivate()
+            btRouter = null
+            val source = try {
+                setupBluetoothIfEnabled(appContext)
+            } catch (c: CancellationException) {
+                throw c // the dictation has ended meanwhile
+            } catch (_: Throwable) {
+                MediaRecorder.AudioSource.MIC
+            }
+            val replaced = active.swapSource(source)
+            FlightLog.note(
+                "mic-swap", "after" to reason, "replaced" to replaced, "source" to source,
+                "tookMs" to SystemClock.elapsedRealtime() - startedAt,
+            )
+            if (!replaced && stillRecording()) stopAndTranscribe(appContext)
+        }
+    }
+
     private fun cleanupAudioRouting() {
+        micSwapJob?.cancel()
+        micSwapJob = null
+        deviceWatch?.let { (manager, watch) -> runCatching { manager.unregisterAudioDeviceCallback(watch) } }
+        deviceWatch = null
         focusRequest?.let { request -> audioManager?.abandonAudioFocusRequest(request) }
         focusRequest = null
         audioManager = null

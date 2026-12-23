@@ -150,7 +150,9 @@ class StatisticalGlideTypingClassifier(context: Context) : GlideTypingClassifier
             return
         }
 
-        this.words = nlpManager.getListOfWords(subtype)
+        // Called while the keyboard composes, on the main thread: never wait for a dictionary still loading.
+        // Leaving wordDataSubtype unset makes the next layout pass ask again.
+        this.words = nlpManager.getListOfWordsIfLoaded(subtype) ?: return
 
         this.wordDataSubtype = subtype
         if (wordDataSubtype == layoutSubtype) {

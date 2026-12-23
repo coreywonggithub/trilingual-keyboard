@@ -123,8 +123,13 @@ fun rememberSnyggTheme(
     stylesheet: SnyggStylesheet,
     assetResolver: SnyggAssetResolver = SnyggDefaultAssetResolver,
     accentColor: Color? = null,
-) = remember(stylesheet, assetResolver, accentColor) {
-    SnyggTheme.compileFrom(stylesheet, assetResolver, accentColor)
+    primaryOverride: Color? = null,
+): SnyggTheme {
+    // Kept per override, so going back to a color already used costs nothing.
+    val compiled = remember(stylesheet, assetResolver, accentColor) { mutableMapOf<Color?, SnyggTheme>() }
+    return compiled.getOrPut(primaryOverride) {
+        SnyggTheme.compileFrom(stylesheet, assetResolver, accentColor, primaryOverride)
+    }
 }
 
 /**

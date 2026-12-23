@@ -54,7 +54,13 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
     // --primary/--primary-variant (the fixed default themes) with this exact color, while Material You
     // themes keep their dynamic primaries. This is what makes the Dictate button / enter key follow the
     // accent the user picks (the static themes hardcode #30b7e6 otherwise).
-    val snyggTheme = rememberSnyggTheme(activeThemeInfo.stylesheet, assetResolver, accentColor = accentColor)
+    // With "color by language" on, the active language's color is the primary in every theme.
+    val snyggTheme = rememberSnyggTheme(
+        activeThemeInfo.stylesheet,
+        assetResolver,
+        accentColor = accentColor,
+        primaryOverride = activeLanguageColors()?.accent,
+    )
     val windowSpec by windowController.activeWindowSpec.collectAsState()
     val fontScale by remember { derivedStateOf { windowSpec.fontScale } }
 

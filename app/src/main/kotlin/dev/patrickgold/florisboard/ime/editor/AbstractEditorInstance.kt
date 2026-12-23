@@ -275,6 +275,21 @@ abstract class AbstractEditorInstance(context: Context) {
         )
     }
 
+    /**
+     * Records the state we expect after an IME edit and publishes it immediately. Some modern
+     * Android/Compose editors (notably several Google apps) delay or omit onUpdateSelection for
+     * composing edits. Waiting exclusively for that acknowledgement leaves the field updated but the
+     * keyboard UI stuck on the previous state, so Chinese candidates never appear. The queue remains
+     * authoritative for reconciling a later callback; a mismatching callback still replaces this
+     * optimistic snapshot with the host's actual state.
+     */
+    private suspend fun publishExpectedContent(content: EditorContent) {
+        expectedContentQueue.push(content)
+        activeCursorCapsMode = content.cursorCapsMode()
+        activeContent = content
+        keyboardManager.reevaluateInputShiftState()
+    }
+
     private fun EditorContent.cursorCapsMode(): InputAttributes.CapsMode {
         return when {
             localSelection.isNotValid -> InputAttributes.CapsMode.NONE
@@ -318,7 +333,7 @@ abstract class AbstractEditorInstance(context: Context) {
             val newContent = content
                 .copy(localSelection = selection.translatedBy(-content.offset))
                 .generateCopy(selection = selection)
-            expectedContentQueue.push(newContent)
+            publishExpectedContent(newContent)
             ic.setSelection(selection.start, selection.end)
             ic.setComposingRegion(newContent.composing)
         }
@@ -372,7 +387,7 @@ abstract class AbstractEditorInstance(context: Context) {
                 },
                 selectedText = "",
             )
-            expectedContentQueue.push(newContent)
+            publishExpectedContent(newContent)
             // Utilize composing region to replace previous chars without using delete. This avoids flickering in the
             // target editor and improves the UX
             ic.setComposingRegion(content.selection.start - rm, content.selection.start)
@@ -404,8 +419,112 @@ abstract class AbstractEditorInstance(context: Context) {
                 },
                 selectedText = "",
             )
-            expectedContentQueue.push(newContent)
+            publishExpectedContent(newContent)
             ic.commitText(text, 1)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
+     * Commits text produced outside the typing engine (dictation, rewrite, snippet, etc.) as a
+     * completed edit. Unlike [commitTextInternal], the inserted text must never become the composing
+     * word for the next keyboard event: doing so joins the last word of a rewrite to the next English
+     * or Pinyin key sequence and makes suggestions appear to stop working in that editor.
+     */
+    protected fun commitFinalizedText(text: String): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        val selection = content.selection
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (activeInfo.isRawInputEditor || selection.isNotValid) {
+            ic.commitText(text, 1)
+            if (selection.isValid) {
+                _lastCommitPosition.handleCommit(EditorRange.cursor(selection.start + text.length))
+            } else {
+                _lastCommitPosition.reset()
+            }
+        } else runBlocking {
+            val newSelection = EditorRange.cursor(selection.start + text.length)
+            // Establish the boundary before regenerating content so generateContent cannot classify
+            // the freshly inserted final word as a new composing region.
+            _lastCommitPosition.handleCommit(newSelection)
+            val newContent = content.generateCopy(
+                selection = newSelection,
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection)
+                    append(text)
+                },
+                selectedText = "",
+            )
+            publishExpectedContent(newContent)
+            ic.commitText(text, 1)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
+     * Atomically replaces characters immediately before the cursor and marks the result as completed
+     * external text. The expected-content snapshot is updated in the same batch, avoiding the stale
+     * selection/composing state that a direct InputConnection edit leaves behind.
+     */
+    protected fun replaceBeforeCursorWithFinalizedText(deleteBefore: Int, text: String): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val deleteCount = deleteBefore.coerceAtLeast(0)
+        val content = activeContent
+        val selection = content.selection
+        val canModelEdit = !activeInfo.isRawInputEditor && selection.isValid && selection.isCursorMode &&
+            deleteCount <= content.textBeforeSelection.length
+
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (!canModelEdit) {
+            if (deleteCount > 0) ic.deleteSurroundingText(deleteCount, 0)
+            if (text.isNotEmpty()) ic.commitText(text, 1)
+            if (selection.isValid) {
+                _lastCommitPosition.handleCommit(
+                    EditorRange.cursor((selection.start - deleteCount).coerceAtLeast(0) + text.length),
+                )
+            } else {
+                _lastCommitPosition.reset()
+            }
+        } else runBlocking {
+            val newSelection = EditorRange.cursor(selection.start - deleteCount + text.length)
+            _lastCommitPosition.handleCommit(newSelection)
+            val newContent = content.generateCopy(
+                selection = newSelection,
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection.dropLast(deleteCount))
+                    append(text)
+                },
+                selectedText = "",
+            )
+            publishExpectedContent(newContent)
+            if (deleteCount > 0) ic.deleteSurroundingText(deleteCount, 0)
+            if (text.isNotEmpty()) ic.commitText(text, 1)
+            ic.setComposingRegion(newContent.composing)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /** Finalizes an already-inserted external edit, including the no-diff realtime result case. */
+    protected fun finishCurrentExternalEdit(): Boolean {
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        val selection = content.selection
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (activeInfo.isRawInputEditor || selection.isNotValid) {
+            if (selection.isValid) _lastCommitPosition.handleCommit(selection) else _lastCommitPosition.reset()
+        } else runBlocking {
+            _lastCommitPosition.handleCommit(selection)
+            val newContent = content.generateCopy()
+            if (newContent != content) publishExpectedContent(newContent)
             ic.setComposingRegion(newContent.composing)
         }
         ic.endBatchEdit()
@@ -429,10 +548,50 @@ abstract class AbstractEditorInstance(context: Context) {
                 },
                 selectedText = "",
             )
-            expectedContentQueue.push(newContent)
+            publishExpectedContent(newContent)
             ic.setComposingText(text, 1)
             ic.finishComposingText()
             _lastCommitPosition.handleCommit(newContent.selection)
+        }
+        ic.endBatchEdit()
+        return true
+    }
+
+    /**
+     * Replaces the current composing region with one committed selection followed by a new composing
+     * suffix. This is the key operation behind progressive Chinese character selection: choosing the
+     * first character consumes only its Pinyin syllable and immediately offers candidates for what is
+     * left.
+     */
+    protected fun commitComposingPrefix(text: String, remainingComposingText: String): Boolean {
+        if (text.isEmpty() || remainingComposingText.isEmpty() || activeInfo.isRawInputEditor) return false
+        val ic = currentInputConnection() ?: return false
+        val content = activeContent
+        val composing = content.composing
+        if (composing.isNotValid) return false
+
+        ic.beginBatchEdit()
+        runBlocking {
+            val committedCursor = composing.start + text.length
+            _lastCommitPosition.handleCommit(EditorRange.cursor(committedCursor))
+            val replacement = text + remainingComposingText
+            val newSelection = EditorRange.cursor(composing.start + replacement.length)
+            val newContent = content.generateCopy(
+                selection = newSelection,
+                textBeforeSelection = buildString {
+                    append(content.textBeforeSelection.removeSuffix(content.composingText))
+                    append(replacement)
+                },
+                selectedText = "",
+            )
+            publishExpectedContent(newContent)
+
+            // First replace the entire old composing region, then commit only the selected Han text
+            // and establish a fresh composing region for the untouched Pinyin suffix.
+            ic.setComposingText(text, 1)
+            ic.finishComposingText()
+            ic.setComposingText(remainingComposingText, 1)
+            ic.setComposingRegion(newContent.composing)
         }
         ic.endBatchEdit()
         return true
@@ -474,7 +633,7 @@ abstract class AbstractEditorInstance(context: Context) {
                         selection = newSelection,
                         textBeforeSelection = scopeText.dropLast(length),
                     )
-                    expectedContentQueue.push(newContent)
+                    publishExpectedContent(newContent)
                     ic.beginBatchEdit()
                     ic.finishComposingText()
                     ic.deleteSurroundingText(length, 0)
@@ -492,7 +651,7 @@ abstract class AbstractEditorInstance(context: Context) {
                         selection = newSelection,
                         textAfterSelection = scopeText.drop(length),
                     )
-                    expectedContentQueue.push(newContent)
+                    publishExpectedContent(newContent)
                     ic.beginBatchEdit()
                     ic.finishComposingText()
                     ic.deleteSurroundingText(0, length)
@@ -513,7 +672,7 @@ abstract class AbstractEditorInstance(context: Context) {
         runBlocking {
             val newContent = content.generateCopy()
             if (newContent.composing != content.composing) {
-                expectedContentQueue.push(newContent)
+                publishExpectedContent(newContent)
                 ic.setComposingRegion(newContent.composing)
             }
         }

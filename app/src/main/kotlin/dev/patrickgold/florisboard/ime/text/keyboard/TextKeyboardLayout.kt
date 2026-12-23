@@ -74,6 +74,7 @@ import dev.patrickgold.florisboard.ime.keyboard.SpaceBarMode
 import dev.patrickgold.florisboard.ime.popup.ExceptionsForKeyCodes
 import dev.patrickgold.florisboard.ime.popup.PopupUiController
 import dev.patrickgold.florisboard.ime.popup.rememberPopupUiController
+import dev.patrickgold.florisboard.ime.smartbar.LanguageRailWidth
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingGesture
 import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
 import dev.patrickgold.florisboard.ime.text.gestures.SwipeGesture
@@ -81,6 +82,8 @@ import dev.patrickgold.florisboard.ime.text.key.KeyCode
 import dev.patrickgold.florisboard.ime.text.key.KeyType
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.ime.window.ImeWindowMode
+import dev.patrickgold.florisboard.ime.window.ImeWindowSpec
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.FlorisRect
@@ -105,10 +108,29 @@ import kotlin.math.sqrt
 
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @OptIn(ExperimentalComposeUiApi::class)
+/** Whether a keyboard of [mode] is drawn in two halves at this [width]: see [SplitKeyboardGeometry]. */
+@Composable
+internal fun isKeyboardSplit(mode: KeyboardMode, width: Dp): Boolean {
+    val prefs by FlorisPreferenceStore
+    val windowController = LocalWindowController.current
+    val enabled by prefs.keyboard.splitLayout.collectAsState()
+    val windowSpec by windowController.activeWindowSpec.collectAsState()
+    val rootInsets by windowController.activeRootInsets.collectAsState()
+    return SplitKeyboardGeometry.shouldSplit(
+        enabled = enabled,
+        mode = mode,
+        keyboardWidthDp = width.value,
+        formFactor = rootInsets.formFactor.typeGuess,
+        fixedNormal = (windowSpec as? ImeWindowSpec.Fixed)?.fixedMode == ImeWindowMode.Fixed.NORMAL,
+    )
+}
+
+/** @param languageRail leaves [LanguageRailWidth] free at the right edge of a split keyboard, above the last row. */
 @Composable
 fun TextKeyboardLayout(
     modifier: Modifier = Modifier,
     evaluator: ComputingEvaluator,
+    languageRail: Boolean = false,
 ): Unit = with(LocalDensity.current) {
     val prefs by FlorisPreferenceStore
     val context = LocalContext.current
@@ -231,9 +253,16 @@ fun TextKeyboardLayout(
         val keyMarginH by remember { derivedStateOf { windowSpec.keyMarginH.toPx() } }
         val keyMarginV by remember { derivedStateOf { windowSpec.keyMarginV.toPx() } }
 
+        // Gboard-style split for wide screens (a foldable's inner screen): see SplitKeyboardGeometry.
+        val splitLayoutGap by prefs.keyboard.splitLayoutGap.collectAsState()
+        val splitLayoutDuplicates by prefs.keyboard.splitLayoutDuplicateKeys.collectAsState()
+        val splitLayoutKeySpread by prefs.keyboard.splitLayoutKeySpread.collectAsState()
+        val splitActive = isKeyboardSplit(keyboard.mode, keyboardWidth.toDp())
+        val railWidth = if (languageRail && splitActive) LanguageRailWidth.toPx() else 0f
         val desiredKey = remember(
             keyboard, keyboardWidth, keyboardHeight, keyMarginH, keyMarginV,
-            keyboardRowBaseHeight, evaluator
+            keyboardRowBaseHeight, evaluator, splitActive, splitLayoutGap,
+            splitLayoutDuplicates, splitLayoutKeySpread, railWidth,
         ) {
             TextKey(data = TextKeyData.UNSPECIFIED).also { desiredKey ->
                 desiredKey.touchBounds.apply {
@@ -250,7 +279,25 @@ fun TextKeyboardLayout(
                     }
                 }
                 desiredKey.visibleBounds.applyFrom(desiredKey.touchBounds).deflateBy(keyMarginH, keyMarginV)
+                keyboard.splitDuplicates = emptyList()
                 keyboard.layout(keyboardWidth, keyboardHeight, desiredKey, true)
+                if (splitActive) {
+                    val scale = SplitKeyboardGeometry.applyTo(
+                        keyboard, keyboardWidth, splitLayoutGap, keyMarginH, splitLayoutDuplicates,
+                        splitLayoutKeySpread, railWidth,
+                    )
+                    val splitKeyMarginH = keyMarginH + SplitKeyboardGeometry.extraKeyMarginH(
+                        keyboardWidth, splitLayoutGap, splitLayoutKeySpread,
+                    )
+                    // The copies of t/g/v take their labels, popups and state from the same evaluator.
+                    for (copy in keyboard.splitDuplicates) {
+                        copy.compute(evaluator)
+                        copy.computeLabelsAndDrawables(evaluator)
+                    }
+                    // Key popups are sized from the desired key: shrink it with the keys.
+                    desiredKey.touchBounds.right = desiredKey.touchBounds.left + desiredKey.touchBounds.width * scale
+                    desiredKey.visibleBounds.applyFrom(desiredKey.touchBounds).deflateBy(splitKeyMarginH, keyMarginV)
+                }
             }
         }
 
@@ -305,6 +352,13 @@ fun TextKeyboardLayout(
         controller.popupUiController = popupUiController
         val debugShowTouchBoundaries by prefs.devtools.showKeyTouchBoundaries.collectAsState()
         for (textKey in keyboard.keys()) {
+            TextKeyButton(
+                textKey, evaluator, desiredKey,
+                debugShowTouchBoundaries,
+            )
+        }
+        // Split keyboard: the right half's copies of t/g/v. Read after the layout pass above set them.
+        for (textKey in keyboard.splitDuplicates) {
             TextKeyButton(
                 textKey, evaluator, desiredKey,
                 debugShowTouchBoundaries,
@@ -607,7 +661,10 @@ private class TextKeyboardLayoutController(
                             false
                         }
                         KeyCode.LANGUAGE_SWITCH -> {
-                            inputEventDispatcher.sendDownUp(TextKeyData.SYSTEM_INPUT_METHOD_PICKER)
+                            // Tap cycles EN/國/粵; long-press opens the emoji palette (reuses
+                            // this key rather than spending Smartbar space). The system IME picker is still
+                            // reachable from the Smartbar quick-actions.
+                            inputEventDispatcher.sendDownUp(TextKeyData.IME_UI_MODE_MEDIA)
                             true
                         }
                         else -> {
@@ -616,6 +673,7 @@ private class TextKeyboardLayoutController(
                                 ).isNotEmpty()
                             ) {
                                 popupUiController.extend(key, size)
+                                LegacyLayoutState.popupTouch.value = popupUiController.isShowingExtendedPopup
                                 inputFeedbackController?.keyLongPress(key.computedData)
                                 true
                             } else {
@@ -661,10 +719,15 @@ private class TextKeyboardLayoutController(
                     onTouchDownInternal(event, pointer)
                 }
             } else {
-                if ((event.getX(pointer.index) < activeKey.visibleBounds.left - 0.1f * activeKey.visibleBounds.width)
-                    || (event.getX(pointer.index) > activeKey.visibleBounds.right + 0.1f * activeKey.visibleBounds.width)
-                    || (event.getY(pointer.index) < activeKey.visibleBounds.top - 0.35f * activeKey.visibleBounds.height)
-                    || (event.getY(pointer.index) > activeKey.visibleBounds.bottom + 0.35f * activeKey.visibleBounds.height)
+                // Keep ordinary taps anchored to the key chosen on ACTION_DOWN while the thumb rolls.
+                // The old test used the smaller *visible* key rectangle and only 10% horizontal slack,
+                // so a few pixels of sideways movement could retarget a fast tap to the neighbouring
+                // letter. Use the full, gapless touch cell plus deliberate hysteresis instead. This
+                // still permits slide-to-correct, but only after the pointer clearly enters a neighbour.
+                if ((event.getX(pointer.index) < activeKey.touchBounds.left - 0.24f * activeKey.touchBounds.width)
+                    || (event.getX(pointer.index) > activeKey.touchBounds.right + 0.24f * activeKey.touchBounds.width)
+                    || (event.getY(pointer.index) < activeKey.touchBounds.top - 0.30f * activeKey.touchBounds.height)
+                    || (event.getY(pointer.index) > activeKey.touchBounds.bottom + 0.30f * activeKey.touchBounds.height)
                 ) {
                     onTouchCancelInternal(event, pointer)
                     onTouchDownInternal(event, pointer)
@@ -676,6 +739,7 @@ private class TextKeyboardLayoutController(
     private fun onTouchUpInternal(event: MotionEvent, pointer: TouchPointer) {
         flogDebug(LogTopic.TEXT_KEYBOARD_VIEW) { "pointer=$pointer" }
         LegacyLayoutState.spaceOrDeleteTouch.value = false // clear the #188 space/backspace-swipe guard
+        LegacyLayoutState.popupTouch.value = false
         pointer.pressedKeyInfo?.cancelJobs()
         pointer.pressedKeyInfo = null
 
@@ -726,6 +790,7 @@ private class TextKeyboardLayoutController(
     private fun onTouchCancelInternal(event: MotionEvent, pointer: TouchPointer) {
         flogDebug(LogTopic.TEXT_KEYBOARD_VIEW) { "pointer=$pointer" }
         LegacyLayoutState.spaceOrDeleteTouch.value = false // clear the #188 space/backspace-swipe guard
+        LegacyLayoutState.popupTouch.value = false
         pointer.pressedKeyInfo?.cancelJobs()
         pointer.pressedKeyInfo = null
 

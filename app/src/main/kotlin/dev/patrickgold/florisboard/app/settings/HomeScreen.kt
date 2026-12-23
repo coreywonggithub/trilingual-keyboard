@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gesture
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
@@ -46,6 +48,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -55,6 +60,7 @@ import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
 import dev.patrickgold.florisboard.dictate.data.stats.DictateStats
+import dev.patrickgold.florisboard.ime.core.parseEnabledInputProfiles
 import dev.patrickgold.florisboard.lib.compose.FlorisScreen
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -67,7 +73,7 @@ import org.florisboard.lib.compose.stringRes
 
 @Composable
 fun HomeScreen() = FlorisScreen {
-    title = stringRes(R.string.settings__home__title)
+    title = stringRes(R.string.trilingual__home_title)
     navigationIconVisible = false
     previewFieldVisible = true
 
@@ -82,6 +88,7 @@ fun HomeScreen() = FlorisScreen {
     }
 
     content {
+        var showAdvanced by rememberSaveable { mutableStateOf(false) }
         val isCollapsed by prefs.internal.homeIsBetaToolboxCollapsed.collectAsState()
 
         val isFlorisBoardEnabled by InputMethodUtils.observeIsFlorisboardEnabled(foregroundOnly = true)
@@ -107,7 +114,7 @@ fun HomeScreen() = FlorisScreen {
         val statDictations by prefs.dictate.statsDictations.collectAsState()
         val statWords by prefs.dictate.statsWords.collectAsState()
         val statSpoken by prefs.dictate.statsSpokenSeconds.collectAsState()
-        if (statDictations > 0L) {
+        if (showAdvanced && statDictations > 0L) {
             val saved = DictateStats.savedSeconds(statWords, statSpoken)
             Card(
                 modifier = Modifier
@@ -186,64 +193,95 @@ fun HomeScreen() = FlorisScreen {
         }*/
         Preference(
             icon = Icons.Default.Mic,
-            title = stringRes(R.string.dictate__title),
-            onClick = { navController.navigate(Routes.Settings.Dictate) },
+            title = stringRes(R.string.trilingual__home_voice_ai),
+            summary = stringRes(R.string.trilingual__home_voice_ai_summary),
+            onClick = { navController.navigate(Routes.Settings.DictateProviders) },
         )
         Preference(
             icon = Icons.Default.Language,
-            title = stringRes(R.string.settings__localization__title),
-            onClick = { navController.navigate(Routes.Settings.Localization) },
-        )
-        Preference(
-            icon = Icons.Outlined.Palette,
-            title = stringRes(R.string.settings__theme__title),
-            onClick = { navController.navigate(Routes.Settings.Theme) },
-        )
-        Preference(
-            icon = Icons.Outlined.Keyboard,
-            title = stringRes(R.string.settings__keyboard__title),
-            onClick = { navController.navigate(Routes.Settings.Keyboard) },
-        )
-        Preference(
-            icon = Icons.Default.SmartButton,
-            title = stringRes(R.string.settings__smartbar__title),
-            onClick = { navController.navigate(Routes.Settings.Smartbar) },
+            title = stringRes(R.string.trilingual__home_typing_modes),
+            summary = parseEnabledInputProfiles(
+                prefs.localization.enabledInputProfiles.collectAsState().value,
+            ).joinToString(" · ") { it.badge },
+            onClick = { navController.navigate(Routes.Settings.TypingModes) },
         )
         Preference(
             icon = Icons.Default.Spellcheck,
-            title = stringRes(R.string.settings__typing__title),
-            onClick = { navController.navigate(Routes.Settings.Typing) },
+            title = "Custom Words",
+            summary = "Brand names & jargon the keyboard shouldn't autocorrect",
+            onClick = { navController.navigate(Routes.Settings.CustomWords) },
         )
         Preference(
-            icon = Icons.Default.Gesture,
-            title = stringRes(R.string.settings__gestures__title),
-            onClick = { navController.navigate(Routes.Settings.Gestures) },
-        )
-        Preference(
-            icon = Icons.AutoMirrored.Outlined.Assignment,
-            title = stringRes(R.string.settings__clipboard__title),
-            onClick = { navController.navigate(Routes.Settings.Clipboard) },
-        )
-        Preference(
-            icon = Icons.Default.SentimentSatisfiedAlt,
-            title = stringRes(R.string.settings__media__title),
-            onClick = { navController.navigate(Routes.Settings.Media) },
-        )
-        Preference(
-            icon = Icons.Default.Extension,
-            title = stringRes(R.string.ext__home__title),
-            onClick = { navController.navigate(Routes.Ext.Home) },
+            icon = Icons.Outlined.Palette,
+            title = stringRes(R.string.trilingual__home_appearance),
+            summary = stringRes(R.string.trilingual__home_appearance_summary),
+            onClick = { navController.navigate(Routes.Settings.Theme) },
         )
         Preference(
             icon = Icons.Outlined.Build,
-            title = stringRes(R.string.settings__other__title),
-            onClick = { navController.navigate(Routes.Settings.Other) },
+            title = stringRes(R.string.trilingual__home_advanced),
+            summary = stringRes(R.string.trilingual__home_advanced_summary),
+            trailing = {
+                Icon(
+                    imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                )
+            },
+            onClick = { showAdvanced = !showAdvanced },
         )
-        Preference(
-            icon = Icons.Outlined.Info,
-            title = stringRes(R.string.about__title),
-            onClick = { navController.navigate(Routes.Settings.About) },
-        )
+
+        if (showAdvanced) {
+            Preference(
+                icon = Icons.Default.Mic,
+                title = stringRes(R.string.dictate__title),
+                onClick = { navController.navigate(Routes.Settings.Dictate) },
+            )
+            Preference(
+                icon = Icons.Outlined.Keyboard,
+                title = stringRes(R.string.settings__keyboard__title),
+                onClick = { navController.navigate(Routes.Settings.Keyboard) },
+            )
+            Preference(
+                icon = Icons.Default.SmartButton,
+                title = stringRes(R.string.settings__smartbar__title),
+                onClick = { navController.navigate(Routes.Settings.Smartbar) },
+            )
+            Preference(
+                icon = Icons.Default.Spellcheck,
+                title = stringRes(R.string.settings__typing__title),
+                onClick = { navController.navigate(Routes.Settings.Typing) },
+            )
+            Preference(
+                icon = Icons.Default.Gesture,
+                title = stringRes(R.string.settings__gestures__title),
+                onClick = { navController.navigate(Routes.Settings.Gestures) },
+            )
+            Preference(
+                icon = Icons.AutoMirrored.Outlined.Assignment,
+                title = stringRes(R.string.settings__clipboard__title),
+                onClick = { navController.navigate(Routes.Settings.Clipboard) },
+            )
+            Preference(
+                icon = Icons.Default.SentimentSatisfiedAlt,
+                title = stringRes(R.string.settings__media__title),
+                onClick = { navController.navigate(Routes.Settings.Media) },
+            )
+            Preference(
+                icon = Icons.Default.Extension,
+                title = stringRes(R.string.ext__home__title),
+                onClick = { navController.navigate(Routes.Ext.Home) },
+            )
+            Preference(
+                icon = Icons.Outlined.Build,
+                title = stringRes(R.string.settings__other__title),
+                onClick = { navController.navigate(Routes.Settings.Other) },
+            )
+            Preference(
+                icon = Icons.Outlined.Info,
+                title = stringRes(R.string.about__title),
+                onClick = { navController.navigate(Routes.Settings.About) },
+            )
+        }
     }
 }
 

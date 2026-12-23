@@ -1,0 +1,130 @@
+# Cantonese core characters: the hand-curated single-character order for the 粵 profile.
+# code<TAB>text<TAB>weight. Loaded LAST for 粵 only, and a row here REPLACES the same code/text pair from
+# every other source, so it can demote as well as promote. 國 and 注 never read this file.
+#
+# Why it exists: 29 of 55 core Cantonese characters had no row in cantonese_hanyu_pinyin.tsv and ranked
+# on CC-CEDICT's Mandarin frequency (仲 761 against 中 939), and the shared top band ties at 1000, where
+# order fell to Unicode code point (的 before 睇, 也 before 嘢, 再 before 在).
+#
+# Tiers, per reading: 1000 first · 995 second · 990 third · 985 fourth · 890 reachable but not first
+# · 900/850 demoted. The order on a reading follows what is picked in everyday Cantonese typing.
+
+# 佢 26 picks against 去 8
+qu	佢	1000
+qu	去	995
+# 睇 8, 地 5, 低 4, 啲 1; 的 never picked on this reading (it is the rare dì of 的確/目的)
+di	睇	1000
+di	地	995
+di	低	990
+di	啲	985
+di	的	900
+di	哋	890
+# 的 60, 得 4; 地 on de is the adverbial reading
+de	的	1000
+de	得	995
+de	地	990
+# 仲 7, 中 2, 種 2
+zhong	仲	1000
+zhong	中	995
+# 咁 23
+gan	咁	1000
+gan	噉	990
+# 係 70, 喺 27
+xi	係	1000
+xi	喺	995
+# 做 11
+zuo	做	1000
+zuo	咗	995
+# 也 6, 嘢 4
+ye	也	1000
+ye	嘢	995
+# 個 3, 嗰 1
+ge	個	1000
+ge	嘅	995
+ge	嗰	990
+# 俾 6, 比 5
+bi	俾	1000
+bi	比	995
+bi	畀	990
+# 咩 20, 乜 1
+mie	咩	1000
+mie	乜	990
+nie	乜	990
+# 講 6, 獎 1; 將 was first and ties 講 at 1000
+jiang	講	1000
+jiang	將	995
+# 緊 3; 禁 was first
+jin	緊	1000
+# 幾 3, 給 2
+ji	幾	1000
+ji	給	995
+# 同 25; 通 was first
+tong	同	1000
+# 點 12
+dian	點	1000
+# 邊 2
+bian	邊	1000
+# 啦 4
+la	啦	1000
+la	喇	990
+# 嗎 7, 嘛 1
+ma	嗎	1000
+ma	嘛	995
+ma	麼	980
+# 呢 16
+ne	呢	1000
+# 啊 9
+a	啊	1000
+a	吖	990
+# 我 106: must stay first; 喎 is typed wo
+wo	我	1000
+wo	喎	990
+# 未 2
+wei	未	1000
+# 曬 1; 晒 (all, 唔該晒) is the everyday one
+shai	晒	1000
+shai	曬	995
+# 落 1
+luo	落	1000
+luo	攞	995
+luo	囉	990
+# 有 43, 又 18
+you	有	1000
+you	又	995
+# 在 5, 再 4
+zai	在	1000
+zai	再	995
+# 和 4, 合 1
+he	和	1000
+he	合	995
+# No picks yet: common Cantonese, ahead of Mandarin-only characters
+li	嚟	995
+lei	嚟	990
+yan	啱	990
+zha	揸	990
+shen	諗	990
+ga	㗎	1000
+# Reachable, not first: the other character is picked more often on these readings
+wen	搵	890
+fan	返	890
+mi	咪	890
+qing	傾	890
+jia	㗎	890
+# A character credited on a reading it almost never takes (Terra: 說 shui 1%, 都 du 10%, 大 dai 1%)
+shui	說	850
+du	都	850
+dai	大	850
+zhao	着	850
+# The clear choice in everyday typing
+shu	輸	1000
+yi	億	1000
+yi	一	995
+ying	影	1000
+ying	贏	990
+na	拿	1000
+na	那	995
+gai	改	1000
+chuan	串	1000
+tian	填	1000
+fan	反	1000
+du	度	1000

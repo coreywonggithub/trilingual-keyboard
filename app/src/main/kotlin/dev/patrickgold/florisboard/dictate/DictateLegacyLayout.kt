@@ -17,8 +17,9 @@ package dev.patrickgold.florisboard.dictate
  *  - [OFF]: the modern FlorisBoard-style keyboard (default, unchanged behaviour).
  *  - [LOCKED]: only the legacy dictation UI. The typing keyboard is never shown; users who need to type
  *    switch to another IME via the switch key.
- *  - [SWIPE]: the legacy dictation UI is the home view, but a horizontal swipe flips to the modern
- *    typing keyboard and back – for users who mainly dictate but occasionally need the full keyboard.
+ *  - [SWIPE]: the legacy dictation UI and the modern typing keyboard, a horizontal swipe flips between
+ *    them. The pref `dictate__legacy_swipe_opens_on_keyboard` picks which one the keyboard opens on: the
+ *    typing keyboard by default since v176, the dictation UI before that.
  *
  * Both [LOCKED] and [SWIPE] render [LegacyDictateLayout] in place of the regular typing keyboard (the
  * `ImeUiMode.TEXT` branch in `ImeWindow`); [SWIPE] additionally wires the swipe-to-modern gesture.

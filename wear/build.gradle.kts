@@ -54,10 +54,9 @@ configure<ApplicationExtension> {
     }
 
     defaultConfig {
-        // Same applicationId as the phone app so Play delivers this as the "Wear OS" APK of the
-        // same listing. Play still requires a unique versionCode per APK across the form factors;
-        // we keep the Wear codes in a separate high band (see versionCode below).
-        applicationId = "net.devemperor.dictate"
+        // Same applicationId as the phone fork so Android treats the phone and Wear builds as one
+        // product, while still allowing both to coexist with upstream Dictate during development.
+        applicationId = "app.trilingualkeyboard"
         minSdk = wearMinSdk
         targetSdk = projectTargetSdk.toInt()
         // Offset the Wear versionCode into its own band so it never collides with the phone APK

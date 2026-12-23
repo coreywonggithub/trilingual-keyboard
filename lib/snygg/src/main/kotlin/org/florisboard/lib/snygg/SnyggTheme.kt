@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import org.florisboard.lib.snygg.value.SnyggStaticColorValue
 import org.florisboard.lib.snygg.value.SnyggUriValue
+import org.florisboard.lib.snygg.value.SnyggValue
 import java.io.File
 
 /**
@@ -108,6 +109,9 @@ data class SnyggTheme internal constructor(
             // (and a darkened shade) so the user accent drives the keyboard. Themes that define those as
             // dynamic values (Material You) are left untouched, so their dynamic behaviour is preserved.
             accentColor: Color? = null,
+            // When non-null, this is the primary color whatever the theme says, dynamic ones included. Everything
+            // else a dynamic theme takes from the wallpaper stays as it is.
+            primaryOverride: Color? = null,
         ): SnyggTheme {
             val elements = mutableMapOf<String, MutableList<Pair<SnyggElementRule, SnyggSinglePropertySet>>>()
             var variablesSet: SnyggSinglePropertySet? = null
@@ -148,26 +152,28 @@ data class SnyggTheme internal constructor(
                 }
             }
             val variables = (variablesSet?.properties ?: emptyMap()).let { vars ->
-                if (accentColor == null) return@let vars
+                val primary = primaryOverride ?: accentColor ?: return@let vars
+                fun replaces(value: SnyggValue?) =
+                    value is SnyggStaticColorValue || (primaryOverride != null && value != null)
                 vars.toMutableMap().apply {
                     // Only override when the theme uses a *static* primary (the fixed-color default themes);
                     // dynamic (Material You) primaries are left as-is.
-                    if (this["--primary"] is SnyggStaticColorValue) {
-                        this["--primary"] = SnyggStaticColorValue(accentColor)
+                    if (replaces(this["--primary"])) {
+                        this["--primary"] = SnyggStaticColorValue(primary)
                         // Flip the on-primary foreground to black/white for contrast, so icons/text on the
                         // accent (Dictate key, enter key) stay legible when the accent is very light or dark.
-                        if (this["--on-primary"] is SnyggStaticColorValue) {
-                            this["--on-primary"] = SnyggStaticColorValue(onColorFor(accentColor))
+                        if (replaces(this["--on-primary"])) {
+                            this["--on-primary"] = SnyggStaticColorValue(onColorFor(primary))
                         }
                     }
-                    if (this["--primary-variant"] is SnyggStaticColorValue) {
-                        val variant = accentColor.copy(
-                            red = accentColor.red * 0.62f,
-                            green = accentColor.green * 0.62f,
-                            blue = accentColor.blue * 0.62f,
+                    if (replaces(this["--primary-variant"])) {
+                        val variant = primary.copy(
+                            red = primary.red * 0.62f,
+                            green = primary.green * 0.62f,
+                            blue = primary.blue * 0.62f,
                         )
                         this["--primary-variant"] = SnyggStaticColorValue(variant)
-                        if (this["--on-primary-variant"] is SnyggStaticColorValue) {
+                        if (replaces(this["--on-primary-variant"])) {
                             this["--on-primary-variant"] = SnyggStaticColorValue(onColorFor(variant))
                         }
                     }

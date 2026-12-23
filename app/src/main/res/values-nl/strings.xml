@@ -540,18 +540,18 @@ Deze toestemming kan op elk moment worden gewijzigd in de systeeminstellingen.  
     <string name="backup_and_restore__restore__success">Gegevens succesvol hersteld!</string>
     <string name="backup_and_restore__restore__failure">Kan gegevens niet herstellen: {error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Dictate-foutenrapportage</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Sorry voor het ongemak, maar Dictate is gecrashed omwille van een onverwachte fout.</string>
-    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Als je deze fout wilt rapporteren, kijk dan eerst in de issuetracker op GitHub of de crash nog niet gerapporteerd is.\nAls dat niet het geval is, kopieer dan de gegenereerde crashlogboek en open een nieuwe issue. Gebruik het \"%s\"-sjabloon en vul de beschrijving in, de stappen om te reproduceren, en plak het gegenereerde crash log aan het eind. Dit helpt om Dictate beter en stabieler te maken voor iedereen. Bedankt!</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Trilingual Keyboard-foutenrapportage</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Sorry voor het ongemak, maar Trilingual Keyboard is gecrashed omwille van een onverwachte fout.</string>
+    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Als je deze fout wilt rapporteren, kijk dan eerst in de issuetracker op GitHub of de crash nog niet gerapporteerd is.\nAls dat niet het geval is, kopieer dan de gegenereerde crashlogboek en open een nieuwe issue. Gebruik het \"%s\"-sjabloon en vul de beschrijving in, de stappen om te reproduceren, en plak het gegenereerde crash log aan het eind. Dit helpt om Trilingual Keyboard beter en stabieler te maken voor iedereen. Bedankt!</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">Kopieer naar systeemklembord</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">Gekopieerd naar systeemklembord</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">Kan niet kopiëren naar systeemklembord: Klembordbeheerinstantie niet gevonden</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Probleemtracker openen (github.com)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Sluiten</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Foutenrapporten van Dictate</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate is gestopt met werken…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Foutenrapporten van Trilingual Keyboard</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard is gestopt met werken…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Tik om foutdetails te bekijken</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Dictate lijkt herhaaldelijk te stoppen met werken…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Trilingual Keyboard lijkt herhaaldelijk te stoppen met werken…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Terugvallen op het vorige toetsenbord om oneindige crash-loop te stoppen. Tik om foutdetails te bekijken</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">Klembord</string>

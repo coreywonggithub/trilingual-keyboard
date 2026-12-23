@@ -370,6 +370,12 @@ data class TextKeyData(
             code = KeyCode.TOGGLE_RESIZE_MODE,
             label = "toggle_resize_mode",
         )
+        /** Predefined key data for [KeyCode.TOGGLE_SPLIT_LAYOUT] */
+        val TOGGLE_SPLIT_LAYOUT = TextKeyData(
+            type = KeyType.SYSTEM_GUI,
+            code = KeyCode.TOGGLE_SPLIT_LAYOUT,
+            label = "toggle_split_layout",
+        )
 
         /** Predefined key data for [KeyCode.UNDO] */
         val UNDO = TextKeyData(

@@ -33,6 +33,7 @@ proguard/
 
 # Log Files
 *.log
+.DS_Store
 
 # Python benchmark helpers
 __pycache__/
@@ -71,6 +72,12 @@ target/
 **/*.rs.bk
 *.pdb
 
+# This fork carries a small Android debug source set for its side-by-side app identity.
+!/app/src/debug/
+!/app/src/debug/res/
+!/app/src/debug/res/values/
+!/app/src/debug/res/values/strings.xml
+
 # Dictate: docs hidden from the public repo for now (kept locally)
 private/
 
@@ -81,3 +88,4 @@ private/
 
 # glide dictionary build artifacts
 tools/glide-dict/dist/
+sync-server/secrets/

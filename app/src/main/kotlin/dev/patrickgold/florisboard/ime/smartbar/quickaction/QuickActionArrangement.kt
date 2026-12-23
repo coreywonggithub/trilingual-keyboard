@@ -45,6 +45,8 @@ data class QuickActionArrangement(
     val stickyAction: QuickAction?,
     val dynamicActions: List<QuickAction>,
     val hiddenActions: List<QuickAction>,
+    /** Which [QuickActionArrangement.Serializer] migrations this arrangement has had. 0 = saved before v179. */
+    val version: Int = 0,
 ) {
     operator fun contains(action: QuickAction): Boolean {
         return stickyAction == action || dynamicActions.contains(action) || hiddenActions.contains(action)
@@ -61,11 +63,38 @@ data class QuickActionArrangement(
             stickyAction = stickyAction,
             dynamicActions = distinctDynamicActions,
             hiddenActions = distinctHiddenActions,
+            version = version,
         )
     }
 
+    /**
+     * v179: the GIF button used to sit 14th in the bar, so a phone-width bar (about [NARROW_BAR_SLOTS]
+     * buttons) never reached it and only a foldable's open screen showed it. Moves it to second place, once:
+     * the result carries [CURRENT_VERSION], so a later move or hide by the user sticks. Redo gives up its
+     * slot in the narrow bar rather than paste. A hidden or sticky GIF button stays where the user put it.
+     */
+    internal fun withGifInNarrowBar(): QuickActionArrangement {
+        if (version >= 1) return this
+        val gif = QuickAction.InsertKey(TextKeyData.IME_UI_MODE_GIF)
+        val redo = QuickAction.InsertKey(TextKeyData.REDO)
+        if (dynamicActions.indexOf(gif) < NARROW_BAR_SLOTS) return copy(version = CURRENT_VERSION)
+        val actions = (dynamicActions - gif).toMutableList()
+        actions.add(1, gif)
+        if (actions.indexOf(redo) in 0 until NARROW_BAR_SLOTS) {
+            actions.remove(redo)
+            actions.add(NARROW_BAR_SLOTS.coerceAtMost(actions.size), redo)
+        }
+        return copy(dynamicActions = actions, version = CURRENT_VERSION)
+    }
+
     companion object {
+        const val CURRENT_VERSION = 1
+
+        /** How many buttons fit beside the overflow button on a phone-width bar (the N6's cover screen). */
+        const val NARROW_BAR_SLOTS = 7
+
         val Default = QuickActionArrangement(
+            version = CURRENT_VERSION,
             // Dictate's flagship action: the AI voice panel is always one tap away in the Smartbar.
             stickyAction = QuickAction.InsertKey(TextKeyData.IME_UI_MODE_DICTATE),
             dynamicActions = listOf(
@@ -73,22 +102,23 @@ data class QuickActionArrangement(
                 // button – it lives as a chip inside the prompt panel/row – so only the panel opener
                 // (DICTATE_PROMPTS) remains here.
                 QuickAction.InsertKey(TextKeyData.DICTATE_PROMPTS),
+                // GIF search panel (KLIPY): early, so the bar of a folded phone shows it too. It asks for a
+                // free KLIPY API key until one is added in settings.
+                QuickAction.InsertKey(TextKeyData.IME_UI_MODE_GIF),
                 QuickAction.InsertKey(TextKeyData.CLIPBOARD_SELECT_ALL),
                 QuickAction.InsertKey(TextKeyData.UNDO),
-                QuickAction.InsertKey(TextKeyData.REDO),
                 QuickAction.InsertKey(TextKeyData.CLIPBOARD_CUT),
                 QuickAction.InsertKey(TextKeyData.CLIPBOARD_COPY),
                 QuickAction.InsertKey(TextKeyData.CLIPBOARD_PASTE),
+                QuickAction.InsertKey(TextKeyData.REDO),
                 QuickAction.InsertKey(TextKeyData.SETTINGS),
+                // Gboard-style split for a foldable's inner screen; does nothing on phone-width screens.
+                QuickAction.InsertKey(TextKeyData.TOGGLE_SPLIT_LAYOUT),
                 QuickAction.InsertKey(TextKeyData.TOGGLE_FLOATING_WINDOW),
                 QuickAction.InsertKey(TextKeyData.TOGGLE_RESIZE_MODE),
                 QuickAction.InsertKey(TextKeyData.IME_UI_MODE_CLIPBOARD),
                 QuickAction.InsertKey(TextKeyData.IME_UI_MODE_MEDIA),
-                // GIF search panel (KLIPY). Present in the action list so users can drag it into the bar
-                // for one-tap GIF access; it does nothing until a free KLIPY API key is added in settings.
-                QuickAction.InsertKey(TextKeyData.IME_UI_MODE_GIF),
                 QuickAction.InsertKey(TextKeyData.TOGGLE_COMPACT_LAYOUT),
-                QuickAction.InsertKey(TextKeyData.TOGGLE_INCOGNITO_MODE),
                 QuickAction.InsertKey(TextKeyData.ARROW_UP),
                 QuickAction.InsertKey(TextKeyData.ARROW_DOWN),
                 QuickAction.InsertKey(TextKeyData.ARROW_LEFT),
@@ -107,6 +137,9 @@ data class QuickActionArrangement(
                 QuickAction.InsertKey(TextKeyData.DICTATE_REINSERT),
             ),
             hiddenActions = listOf(
+                // Off the bar deliberately: it persists incognito across restarts, and an accidental tap
+                // silently stops both learning and telemetry. Draggable back for anyone who wants it.
+                QuickAction.InsertKey(TextKeyData.TOGGLE_INCOGNITO_MODE),
             ),
         )
     }
@@ -135,8 +168,9 @@ data class QuickActionArrangement(
             // keeps it in the stored arrangement.
             val missing = (listOfNotNull(Default.stickyAction) + Default.dynamicActions + Default.hiddenActions)
                 .filter { it !in stored }
-            return if (missing.isEmpty()) stored
+            val complete = if (missing.isEmpty()) stored
             else stored.copy(dynamicActions = stored.dynamicActions + missing).distinct()
+            return complete.withGifInNarrowBar()
         }
     }
 }

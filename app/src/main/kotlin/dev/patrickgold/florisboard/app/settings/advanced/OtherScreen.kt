@@ -17,6 +17,8 @@
 package dev.patrickgold.florisboard.app.settings.advanced
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Adb
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.FormatColorFill
@@ -162,6 +164,20 @@ fun OtherScreen() = FlorisScreen {
                 else -> null
             },
             enabledIf = { AndroidVersion.ATMOST_API28_P },
+        )
+        SwitchPreference(
+            prefs.keyboard.typingTelemetry,
+            icon = Icons.Default.Keyboard,
+            modifier = Modifier.settingsSearchAnchor("pref__other__typing_log__label"),
+            title = stringRes(R.string.pref__other__typing_log__label),
+            summary = stringRes(R.string.pref__other__typing_log__summary),
+        )
+        SwitchPreference(
+            prefs.keyboard.diagnosticLog,
+            icon = Icons.Default.BugReport,
+            modifier = Modifier.settingsSearchAnchor("pref__other__diagnostic_log__label"),
+            title = stringRes(R.string.pref__other__diagnostic_log__label),
+            summary = stringRes(R.string.pref__other__diagnostic_log__summary),
         )
         Preference(
             icon = ImageVector.vectorResource(R.drawable.ic_keyboard_keys),

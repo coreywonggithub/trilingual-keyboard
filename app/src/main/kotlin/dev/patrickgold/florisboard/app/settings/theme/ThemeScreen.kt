@@ -46,6 +46,7 @@ import dev.patrickgold.jetpref.datastore.ui.ColorPickerPreference
 import dev.patrickgold.jetpref.datastore.ui.ListPreference
 import dev.patrickgold.jetpref.datastore.ui.LocalTimePickerPreference
 import dev.patrickgold.jetpref.datastore.ui.Preference
+import dev.patrickgold.jetpref.datastore.ui.SwitchPreference
 import dev.patrickgold.jetpref.datastore.ui.isMaterialYou
 import org.florisboard.lib.color.ColorMappings
 import org.florisboard.lib.compose.stringRes
@@ -108,6 +109,12 @@ fun ThemeScreen() = FlorisScreen {
             title = stringRes(R.string.pref__theme__sunset_time__label),
             icon = Icons.Default.Brightness2,
             enabledIf = { prefs.theme.mode isEqualTo ThemeMode.FOLLOW_TIME },
+        )
+        SwitchPreference(
+            pref = prefs.theme.colorByLanguage,
+            title = stringRes(R.string.pref__theme__color_by_language__label),
+            summary = stringRes(R.string.pref__theme__color_by_language__summary),
+            icon = Icons.Default.ColorLens,
         )
         ColorPickerPreference(
             pref = prefs.theme.accentColor,

@@ -70,6 +70,9 @@ class SubtypeManager(context: Context) {
             subtypes = list
             evaluateActiveSubtype(list)
         }
+        prefs.localization.enabledInputProfiles.asFlow().collectLatestIn(scope) {
+            evaluateActiveSubtype(subtypes)
+        }
     }
 
     private fun persistNewSubtypeList(list: List<Subtype>) = scope.launch {
@@ -86,7 +89,9 @@ class SubtypeManager(context: Context) {
      */
     private fun evaluateActiveSubtype(list: List<Subtype>) = scope.launch {
         val activeSubtypeId = prefs.localization.activeSubtypeId.get()
-        val subtype = list.find { it.id == activeSubtypeId } ?: list.firstOrNull() ?: Subtype.DEFAULT
+        val enabled = enabledSubtypes(list)
+        val subtype = enabled.find { it.id == activeSubtypeId } ?: enabled.firstOrNull()
+            ?: list.firstOrNull() ?: Subtype.DEFAULT
         if (subtype.id != activeSubtypeId) {
             prefs.localization.activeSubtypeId.set(subtype.id)
         }
@@ -199,21 +204,10 @@ class SubtypeManager(context: Context) {
      * Switch to the previous subtype in the subtype list if possible.
      */
     fun switchToPrevSubtype() = scope.launch {
-        val subtypeList = subtypes
-        val cachedActiveSubtype = activeSubtype
-        var triggerNextSubtype = false
-        var newActiveSubtype: Subtype = Subtype.DEFAULT
-        for (subtype in subtypeList.asReversed()) {
-            if (triggerNextSubtype) {
-                triggerNextSubtype = false
-                newActiveSubtype = subtype
-            } else if (subtype == cachedActiveSubtype) {
-                triggerNextSubtype = true
-            }
-        }
-        if (triggerNextSubtype) {
-            newActiveSubtype = subtypeList.last()
-        }
+        val subtypeList = enabledSubtypes(subtypes)
+        if (subtypeList.isEmpty()) return@launch
+        val index = subtypeList.indexOf(activeSubtype).takeIf { it >= 0 } ?: 0
+        val newActiveSubtype = subtypeList[(index - 1 + subtypeList.size) % subtypeList.size]
         prefs.localization.activeSubtypeId.set(newActiveSubtype.id)
         activeSubtype = newActiveSubtype
     }
@@ -222,21 +216,10 @@ class SubtypeManager(context: Context) {
      * Switch to the next subtype in the subtype list if possible.
      */
     fun switchToNextSubtype() = scope.launch {
-        val subtypeList = subtypes
-        val cachedActiveSubtype = activeSubtype
-        var triggerNextSubtype = false
-        var newActiveSubtype: Subtype = Subtype.DEFAULT
-        for (subtype in subtypeList) {
-            if (triggerNextSubtype) {
-                triggerNextSubtype = false
-                newActiveSubtype = subtype
-            } else if (subtype == cachedActiveSubtype) {
-                triggerNextSubtype = true
-            }
-        }
-        if (triggerNextSubtype) {
-            newActiveSubtype = subtypeList.first()
-        }
+        val subtypeList = enabledSubtypes(subtypes)
+        if (subtypeList.isEmpty()) return@launch
+        val index = subtypeList.indexOf(activeSubtype).takeIf { it >= 0 } ?: -1
+        val newActiveSubtype = subtypeList[(index + 1) % subtypeList.size]
         prefs.localization.activeSubtypeId.set(newActiveSubtype.id)
         activeSubtype = newActiveSubtype
     }
@@ -246,5 +229,23 @@ class SubtypeManager(context: Context) {
             activeSubtype = getSubtypeById(id)!!
             prefs.localization.activeSubtypeId.set(id)
         }
+    }
+
+    /**
+     * Switches directly to one of the keyboard's named typing profiles.
+     *
+     * Unlike next/previous subtype cycling, this is deterministic: tapping 粵 can never land on
+     * the Mandarin subtype merely because the two profiles share the same QWERTY layout.
+     */
+    fun switchToProfile(profile: InputProfile) = scope.launch {
+        if (profile !in parseEnabledInputProfiles(prefs.localization.enabledInputProfiles.get())) return@launch
+        val target = subtypes.subtypeFor(profile) ?: return@launch
+        activeSubtype = target
+        prefs.localization.activeSubtypeId.set(target.id)
+    }
+
+    private fun enabledSubtypes(source: List<Subtype>): List<Subtype> {
+        val enabled = parseEnabledInputProfiles(prefs.localization.enabledInputProfiles.get())
+        return source.filter { InputProfile.from(it) in enabled }
     }
 }

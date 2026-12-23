@@ -76,8 +76,9 @@ class OpenAiCompatibleClientNetworkTest : FunSpec({
                 body shouldContain "name=\"language\""
                 body shouldContain "de"
                 body shouldContain "name=\"prompt\""
-                body shouldContain "name=\"temperature\""
-                body shouldContain "0.0"
+                // OpenRouter's STT models (Qwen3-ASR, Whisper, MAI-Transcribe, …) reject an unexpected
+                // `temperature` field with HTTP 400, so it must never be sent (regression guard).
+                body shouldNotContain "name=\"temperature\""
                 body shouldContain "RIFF-test-audio"
                 body shouldNotContain "input_audio"
                 server.requestCount shouldBe 1
@@ -146,7 +147,7 @@ class OpenAiCompatibleClientNetworkTest : FunSpec({
                 multipart.getHeader("Content-Type").orEmpty() shouldStartWith "multipart/form-data"
                 json.getHeader("Content-Type").orEmpty() shouldStartWith "application/json"
                 jsonBody shouldContain "\"input_audio\""
-                jsonBody shouldContain "\"temperature\":0.0"
+                jsonBody shouldNotContain "\"temperature\""
                 jsonBody shouldNotContain "multipart/form-data"
                 server.requestCount shouldBe 2
             }
@@ -206,6 +207,126 @@ class OpenAiCompatibleClientNetworkTest : FunSpec({
                     client.transcribe(TranscriptionRequest(audio, "missing/model"))
                 }
                 server.requestCount shouldBe 1
+            }
+        } finally {
+            audio.delete()
+        }
+    }
+
+    test("single-call audio explicitly requests text and reads message content") {
+        val audio = createTempFile(suffix = ".wav").toFile().apply {
+            writeBytes("RIFF-test-audio".encodeToByteArray())
+        }
+        try {
+            MockWebServer().use { server ->
+                server.enqueue(
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"choices":[{"message":{"content":"我哋去 ASD。"},"finish_reason":"stop"}]}""",
+                    ),
+                )
+                val client = OpenAiCompatibleClient(
+                    ProviderConfig(
+                        baseUrl = server.url("/").toString(),
+                        apiKey = "test",
+                        useChatAudio = true,
+                    ),
+                )
+
+                val result = client.transcribe(
+                    TranscriptionRequest(audio, "gpt-audio-1.5", prompt = "Preserve Cantonese."),
+                )
+                val recorded = server.takeRequest()
+                val body = recorded.body.readUtf8()
+
+                result.text shouldBe "我哋去 ASD。"
+                recorded.path shouldBe "/chat/completions"
+                body shouldContain """"model":"gpt-audio-1.5""""
+                body shouldContain """"modalities":["text"]"""
+                body shouldContain """"type":"input_audio""""
+                body shouldContain """"format":"wav""""
+                body shouldNotContain """"audio":{"voice""""
+            }
+        } finally {
+            audio.delete()
+        }
+    }
+
+    test("single-call audio accepts an audio transcript fallback") {
+        val audio = createTempFile(suffix = ".wav").toFile().apply {
+            writeBytes("RIFF-test-audio".encodeToByteArray())
+        }
+        try {
+            MockWebServer().use { server ->
+                server.enqueue(
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"choices":[{"message":{"content":null,"audio":{"transcript":"Fallback text"}}}]}""",
+                    ),
+                )
+                val client = OpenAiCompatibleClient(
+                    ProviderConfig(
+                        baseUrl = server.url("/").toString(),
+                        apiKey = "test",
+                        useChatAudio = true,
+                    ),
+                )
+
+                client.transcribe(TranscriptionRequest(audio, "gpt-audio-1.5")).text shouldBe "Fallback text"
+            }
+        } finally {
+            audio.delete()
+        }
+    }
+
+    test("single-call audio surfaces an empty successful choice") {
+        val audio = createTempFile(suffix = ".wav").toFile().apply {
+            writeBytes("RIFF-test-audio".encodeToByteArray())
+        }
+        try {
+            MockWebServer().use { server ->
+                server.enqueue(
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"choices":[{"message":{"content":null},"finish_reason":"stop"}]}""",
+                    ),
+                )
+                val client = OpenAiCompatibleClient(
+                    ProviderConfig(
+                        baseUrl = server.url("/").toString(),
+                        apiKey = "test",
+                        useChatAudio = true,
+                    ),
+                )
+
+                val error = shouldThrow<DictateApiException> {
+                    client.transcribe(TranscriptionRequest(audio, "gpt-audio-1.5"))
+                }
+                error.message.orEmpty() shouldContain "returned no text"
+                error.message.orEmpty() shouldContain "finish_reason=stop"
+            }
+        } finally {
+            audio.delete()
+        }
+    }
+
+    test("single-call audio rejects a dedicated transcription model before sending") {
+        val audio = createTempFile(suffix = ".wav").toFile().apply {
+            writeBytes("RIFF-test-audio".encodeToByteArray())
+        }
+        try {
+            MockWebServer().use { server ->
+                val client = OpenAiCompatibleClient(
+                    ProviderConfig(
+                        baseUrl = server.url("/").toString(),
+                        apiKey = "test",
+                        useChatAudio = true,
+                    ),
+                )
+
+                val error = shouldThrow<DictateApiException> {
+                    client.transcribe(TranscriptionRequest(audio, "gpt-live-transcribe"))
+                }
+                error.kind shouldBe DictateApiException.Kind.FORMAT_NOT_SUPPORTED
+                error.message.orEmpty() shouldContain "not an audio chat model"
+                server.requestCount shouldBe 0
             }
         } finally {
             audio.delete()

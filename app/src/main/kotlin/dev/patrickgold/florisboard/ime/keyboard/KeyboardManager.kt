@@ -31,11 +31,14 @@ import dev.patrickgold.florisboard.clipboardManager
 import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.extensionManager
 import dev.patrickgold.florisboard.ime.ImeUiMode
+import dev.patrickgold.florisboard.ime.core.ChineseQuotes
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.ime.core.Subtype
 import dev.patrickgold.florisboard.ime.core.SubtypePreset
 import dev.patrickgold.florisboard.ime.editor.EditorContent
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
+import dev.patrickgold.florisboard.ime.text.keyboard.TypingTelemetry
 import dev.patrickgold.florisboard.ime.editor.ImeOptions
 import dev.patrickgold.florisboard.ime.editor.InputAttributes
 import dev.patrickgold.florisboard.ime.editor.OperationUnit
@@ -44,8 +47,10 @@ import dev.patrickgold.florisboard.ime.input.InputEventDispatcher
 import dev.patrickgold.florisboard.ime.input.InputKeyEventReceiver
 import dev.patrickgold.florisboard.ime.input.InputShiftState
 import dev.patrickgold.florisboard.ime.nlp.ClipboardSuggestionCandidate
+import dev.patrickgold.florisboard.ime.nlp.PartiallyCommittingSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.PunctuationRule
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
+import dev.patrickgold.florisboard.ime.nlp.pinyin.ZhuyinCodec
 import dev.patrickgold.florisboard.ime.popup.PopupMappingComponent
 import dev.patrickgold.florisboard.ime.text.composing.Composer
 import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
@@ -78,6 +83,7 @@ import kotlinx.coroutines.sync.withLock
 import org.florisboard.lib.android.AndroidKeyguardManager
 import org.florisboard.lib.android.showLongToast
 import org.florisboard.lib.android.showLongToastSync
+import org.florisboard.lib.android.showShortToast
 import org.florisboard.lib.android.showShortToastSync
 import org.florisboard.lib.android.systemService
 import org.florisboard.lib.kotlin.collectIn
@@ -117,6 +123,21 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     // the full-panel GifPanel show a large results grid. [gifSearchSubmit] null = the panel's home view.
     val gifSearchQuery = MutableStateFlow<String?>(null)
     val gifSearchSubmit = MutableStateFlow<String?>(null)
+
+    /**
+     * Set while the keyboard is on a phone lying on its side, which keeps the single bar. Everywhere else the two
+     * bars have an emoji button of their own, so the emoji key leaves its room to the space bar.
+     */
+    @Volatile
+    var isSingleBarForced = false
+        set(value) {
+            if (field == value) return
+            field = value
+            updateActiveEvaluators()
+        }
+
+    private val emojiIsInTheBar: Boolean
+        get() = !isSingleBarForced && prefs.smartbar.enabled.get() && prefs.smartbar.twoBars.get()
 
     private val activeEvaluatorGuard = Mutex(locked = false)
     private var activeEvaluatorVersion = AtomicInteger(0)
@@ -164,6 +185,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             prefs.keyboard.utilityKeyAction.asFlow().collectLatestIn(scope) {
                 updateActiveEvaluators()
             }
+            prefs.smartbar.enabled.asFlow().collectLatestIn(scope) {
+                updateActiveEvaluators()
+            }
+            prefs.smartbar.twoBars.asFlow().collectLatestIn(scope) {
+                updateActiveEvaluators()
+            }
             activeState.collectLatestIn(scope) {
                 updateActiveEvaluators()
             }
@@ -173,6 +200,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             subtypeManager.activeSubtypeFlow.collectLatestIn(scope) {
                 reevaluateInputShiftState()
                 updateActiveEvaluators()
+                // Switching profile is an explicit language boundary, so anything still composing
+                // belongs to the profile being left. Committing it here stops the old text and the
+                // next profile's input from merging into one composition ("ah" + Chinese "a" → 啊哈).
+                editorInstance.finalizePendingComposing()
                 editorInstance.refreshComposing()
                 resetSuggestions(editorInstance.activeContent)
             }
@@ -305,11 +336,16 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         }
         when (candidate) {
             is ClipboardSuggestionCandidate -> editorInstance.commitClipboardItem(candidate.clipboardItem)
+            is PartiallyCommittingSuggestionCandidate -> editorInstance.commitPartialCompletion(
+                candidate,
+                candidate.remainingComposingText,
+            )
             else -> editorInstance.commitCompletion(candidate)
         }
     }
 
     fun commitGesture(word: String) {
+        inputEventDispatcher.noteTyped()
         editorInstance.commitGesture(fixCase(word))
     }
 
@@ -463,11 +499,39 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
     private fun handleEnter() {
         val info = editorInstance.activeInfo
         val isShiftPressed = inputEventDispatcher.isPressed(KeyCode.SHIFT)
+        val wasComposing = editorInstance.activeContent.composingText.isNotEmpty()
+        if (InputProfile.from(subtypeManager.activeSubtype) == InputProfile.ZHUYIN &&
+            editorInstance.activeContent.composingText.isNotBlank()
+        ) {
+            nlpManager.getAutoCommitCandidateFor(
+                subtypeManager.activeSubtype,
+                editorInstance.activeContent,
+            )?.let(::commitCandidate)
+            TypingTelemetry.enter("commit-zhuyin", wasComposing)
+            return
+        }
         if (editorInstance.tryPerformEnterCommitRaw()) {
+            TypingTelemetry.enter("commit-raw", wasComposing)
+            return
+        }
+        // Enter carries two jobs while text is still composing: accept what is on screen, and break the
+        // line. Doing both on one press means the composing text cannot be accepted without also
+        // inserting a line break nobody asked for — the 國/粵 profiles already avoided this via
+        // tryPerformEnterCommitRaw, but English fell straight through to the newline. The first press now
+        // accepts and a second one breaks the line.
+        //
+        // Deliberately limited to fields where Enter *would* have inserted a newline. Where it fires an
+        // editor action — Search, Send, Go, Done — that action is the user's intent and must still happen
+        // on the first press; swallowing it would turn every search into two taps.
+        if (wasComposing && enterInsertsNewline(info, isShiftPressed) &&
+            editorInstance.finalizeComposingText(editorInstance.activeContent.composingText)
+        ) {
+            TypingTelemetry.enter("commit-composing", true)
             return
         }
         if (info.imeOptions.flagNoEnterAction || info.inputAttributes.flagTextMultiLine && isShiftPressed) {
             editorInstance.performEnter()
+            TypingTelemetry.enter("newline", wasComposing)
         } else {
             when (val action = info.imeOptions.action) {
                 ImeOptions.Action.DONE,
@@ -477,11 +541,33 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 ImeOptions.Action.SEARCH,
                 ImeOptions.Action.SEND -> {
                     editorInstance.performEnterAction(action)
+                    TypingTelemetry.enter("action:${'$'}{action.name}", wasComposing)
                 }
-                else -> editorInstance.performEnter()
+                else -> {
+                    editorInstance.performEnter()
+                    TypingTelemetry.enter("newline", wasComposing)
+                }
             }
         }
     }
+
+    /**
+     * Mirrors the branching in [handleEnter]: the conditions under which Enter inserts a line break
+     * rather than firing an editor action. Kept next to it so the two cannot drift apart.
+     */
+    private val ENTER_ACTIONS = setOf(
+        ImeOptions.Action.DONE,
+        ImeOptions.Action.GO,
+        ImeOptions.Action.NEXT,
+        ImeOptions.Action.PREVIOUS,
+        ImeOptions.Action.SEARCH,
+        ImeOptions.Action.SEND,
+    )
+
+    private fun enterInsertsNewline(info: FlorisEditorInfo, isShiftPressed: Boolean): Boolean =
+        info.imeOptions.flagNoEnterAction ||
+            info.inputAttributes.flagTextMultiLine && isShiftPressed ||
+            info.imeOptions.action !in ENTER_ACTIONS
 
     /**
      * Handles a [KeyCode.LANGUAGE_SWITCH] event. Also handles if the language switch should cycle
@@ -616,7 +702,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * but skips handling changing to characters keyboard and double space periods.
      */
     fun handleHardwareKeyboardSpace() {
-        val candidate = nlpManager.getAutoCommitCandidate()
+        if (tryCommitZhuyinCandidate()) return
+        val candidate = nlpManager.getAutoCommitCandidateFor(
+            subtypeManager.activeSubtype,
+            editorInstance.activeContent,
+        )
         candidate?.let { commitCandidate(it) }
         // Skip handling changing to characters keyboard and double space periods
         // TODO: this is whether we commit space after selecting candidate. Should be determined by SuggestionProvider
@@ -631,7 +721,11 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      * enabled by the user.
      */
     private fun handleSpace(data: KeyData) {
-        val candidate = nlpManager.getAutoCommitCandidate()
+        if (tryCommitZhuyinCandidate()) return
+        val candidate = nlpManager.getAutoCommitCandidateFor(
+            subtypeManager.activeSubtype,
+            editorInstance.activeContent,
+        )
         candidate?.let { commitCandidate(it) }
         if (prefs.keyboard.spaceBarSwitchesToCharacters.get()) {
             when (activeState.keyboardMode) {
@@ -658,6 +752,17 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                 candidate != null) { /* Do nothing */ } else {
             editorInstance.commitText(KeyCode.SPACE.toChar().toString())
         }
+    }
+
+    private fun tryCommitZhuyinCandidate(): Boolean {
+        if (InputProfile.from(subtypeManager.activeSubtype) != InputProfile.ZHUYIN ||
+            editorInstance.activeContent.composingText.isBlank()
+        ) return false
+        nlpManager.getAutoCommitCandidateFor(
+            subtypeManager.activeSubtype,
+            editorInstance.activeContent,
+        )?.let(::commitCandidate)
+        return true
     }
 
     /**
@@ -788,9 +893,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
         return true
     }
 
-    /** Starts a GIF search: shows the text keyboard so the user can type the query. */
+    /**
+     * Starts a GIF search: the GIF panel stays where it is and the typing keyboard comes up inside it, under
+     * the search bar and the GIFs (see GifPanel). Starts from the query whose results are showing, if any.
+     */
     fun activateGifSearch() {
-        gifSearchQuery.value = ""
+        gifSearchQuery.value = gifSearchSubmit.value.orEmpty()
         activeState.imeUiMode = ImeUiMode.TEXT
     }
 
@@ -800,9 +908,10 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     fun submitGifSearch(query: String) {
         val q = query.trim()
-        gifSearchQuery.value = null
-        gifSearchSubmit.value = q.ifBlank { null }
+        // Mode and submitted query first: the panel must never see neither a typed nor a submitted query.
         activeState.imeUiMode = ImeUiMode.GIF
+        gifSearchSubmit.value = q.ifBlank { null }
+        gifSearchQuery.value = null
     }
 
     /**
@@ -811,8 +920,8 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
      */
     fun closeGifSearch(returnToPanel: Boolean = true) {
         if (gifSearchQuery.value == null) return
-        gifSearchQuery.value = null
         if (returnToPanel) activeState.imeUiMode = ImeUiMode.GIF
+        gifSearchQuery.value = null
     }
 
     /**
@@ -907,6 +1016,13 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             KeyCode.COMPACT_LAYOUT_TO_LEFT -> windowController.actions.compactLayoutToLeft()
             KeyCode.COMPACT_LAYOUT_TO_RIGHT -> windowController.actions.compactLayoutToRight()
             KeyCode.TOGGLE_RESIZE_MODE -> windowController.editor.toggleEnabled()
+            KeyCode.TOGGLE_SPLIT_LAYOUT -> scope.launch {
+                val enabled = !prefs.keyboard.splitLayout.get()
+                prefs.keyboard.splitLayout.set(enabled)
+                appContext.showShortToast(
+                    if (enabled) R.string.split_layout__toast_on else R.string.split_layout__toast_off,
+                )
+            }
             KeyCode.DELETE -> handleBackwardDelete(OperationUnit.CHARACTERS)
             KeyCode.DELETE_WORD -> handleBackwardDelete(OperationUnit.WORDS)
             KeyCode.ENTER -> handleEnter()
@@ -916,13 +1032,14 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             KeyCode.IME_HIDE_UI -> FlorisImeService.hideUi()
             KeyCode.IME_PREV_SUBTYPE -> subtypeManager.switchToPrevSubtype()
             KeyCode.IME_NEXT_SUBTYPE -> subtypeManager.switchToNextSubtype()
-            KeyCode.IME_UI_MODE_TEXT -> { closeEmojiSearch(returnToMedia = false); activeState.imeUiMode = ImeUiMode.TEXT }
-            KeyCode.IME_UI_MODE_MEDIA -> { closeEmojiSearch(returnToMedia = false); activeState.imeUiMode = ImeUiMode.MEDIA }
-            KeyCode.IME_UI_MODE_CLIPBOARD -> { closeEmojiSearch(returnToMedia = false); activeState.imeUiMode = ImeUiMode.CLIPBOARD }
+            KeyCode.IME_UI_MODE_TEXT -> { closeEmojiSearch(returnToMedia = false); closeGifSearch(returnToPanel = false); activeState.imeUiMode = ImeUiMode.TEXT }
+            KeyCode.IME_UI_MODE_MEDIA -> { closeEmojiSearch(returnToMedia = false); closeGifSearch(returnToPanel = false); activeState.imeUiMode = ImeUiMode.MEDIA }
+            KeyCode.IME_UI_MODE_CLIPBOARD -> { closeEmojiSearch(returnToMedia = false); closeGifSearch(returnToPanel = false); activeState.imeUiMode = ImeUiMode.CLIPBOARD }
             // Opens the KLIPY GIF search panel (its own ImeUiMode, like the media/history panels); resets
             // any previous search so it opens on the home view (recent GIFs + trending).
             KeyCode.IME_UI_MODE_GIF -> {
                 closeEmojiSearch(returnToMedia = false)
+                closeGifSearch(returnToPanel = false)
                 gifSearchSubmit.value = null
                 activeState.imeUiMode = ImeUiMode.GIF
             }
@@ -930,11 +1047,12 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
             KeyCode.DICTATE_LIVE_PROMPT -> dev.patrickgold.florisboard.dictate.DictateController.startLivePrompt(appContext)
             KeyCode.DICTATE_PROMPTS -> {
                 dev.patrickgold.florisboard.dictate.DictateController.refreshPrompts(appContext)
+                closeGifSearch(returnToPanel = false)
                 activeState.imeUiMode = ImeUiMode.DICTATE
             }
             // Repurposed for the transcription history panel (issue #140): opens the browsable list of
             // recent dictations to quickly re-insert or re-transcribe, superseding the one-shot reinsert.
-            KeyCode.DICTATE_REINSERT -> { activeState.imeUiMode = ImeUiMode.HISTORY }
+            KeyCode.DICTATE_REINSERT -> { closeGifSearch(returnToPanel = false); activeState.imeUiMode = ImeUiMode.HISTORY }
             KeyCode.KANA_SWITCHER -> handleKanaSwitch()
             KeyCode.KANA_HIRA -> handleKanaHira()
             KeyCode.KANA_KATA -> handleKanaKata()
@@ -995,10 +1113,32 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
                     else -> when (data.type) {
                         KeyType.CHARACTER, KeyType.NUMERIC ->{
                             val text = data.asString(isForDisplay = false)
-                            if (!UCharacter.isUAlphabetic(UCharacter.codePointAt(text, 0))) {
-                                nlpManager.getAutoCommitCandidate()?.let { commitCandidate(it) }
+                            // A Bopomofo symbol or tone mark is always a Zhuyin *composition* keystroke — it
+                            // extends the composing syllable and must NOT auto-commit the pending candidate
+                            // (that was committing 之 mid-word before the user could pick 知). These codepoints
+                            // only originate from the Zhuyin layout, so we key off the character itself rather
+                            // than a profile re-lookup (which could go stale between the suggest() and this event).
+                            val isZhuyinComposition = text.length == 1 && ZhuyinCodec.isCompositionChar(text[0])
+                            if (!isZhuyinComposition && !UCharacter.isUAlphabetic(UCharacter.codePointAt(text, 0))) {
+                                nlpManager.getAutoCommitCandidateFor(
+                                    subtypeManager.activeSubtype,
+                                    editorInstance.activeContent,
+                                )?.let { commitCandidate(it) }
                             }
-                            editorInstance.commitChar(text)
+                            // Under 國/粵/注 a double quote becomes 「 or 」. Read after the auto-commit
+                            // above, which only ever adds Han, so the pairing cannot change under it.
+                            val committed = if (ChineseQuotes.isDoubleQuote(text) &&
+                                prefs.localization.chineseCornerQuotes.get() &&
+                                InputProfile.from(subtypeManager.activeSubtype)?.usesChineseConversion == true
+                            ) {
+                                ChineseQuotes.forTypedQuote(
+                                    text[0],
+                                    editorInstance.activeContent.textBeforeSelection,
+                                ).toString()
+                            } else {
+                                text
+                            }
+                            editorInstance.commitChar(committed)
                         }
                         else -> {
                             flogError(LogTopic.KEY_EVENTS) { "Received unknown key: $data" }
@@ -1194,6 +1334,7 @@ class KeyboardManager(context: Context) : InputKeyEventReceiver {
 
         override fun evaluateVisible(data: KeyData): Boolean {
             return when (data.code) {
+                KeyCode.IME_UI_MODE_MEDIA if emojiIsInTheBar -> false
                 KeyCode.IME_UI_MODE_TEXT,
                 KeyCode.IME_UI_MODE_MEDIA -> {
                     val tempUtilityKeyAction = when {

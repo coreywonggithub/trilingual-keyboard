@@ -50,6 +50,24 @@
       "label": "Dictate Pure Night (Borderless)",
       "authors": [ "serebit" ],
       "isNight": true
+    },
+    {
+      "id": "catppuccin_mocha",
+      "label": "Catppuccin Mocha",
+      "authors": [ "catppuccin" ],
+      "isNight": true
+    },
+    {
+      "id": "tokyo_night",
+      "label": "Tokyo Night",
+      "authors": [ "enkia" ],
+      "isNight": true
+    },
+    {
+      "id": "nothing_dark",
+      "label": "Nothing (Mono)",
+      "authors": [ "dictate" ],
+      "isNight": true
     }
   ]
 }

@@ -148,7 +148,7 @@ fun DictateStatsScreen() = FlorisScreen {
             val shareBody = stringRes(R.string.dictate__stats_share_text)
                 .format(savedText, formatCount(dictations), formatCount(words))
             FilledTonalButton(
-                onClick = { shareStats(context, "$shareBody\n\n$PLAY_STORE_URL") },
+                onClick = { shareStats(context, "$shareBody\n\n$SHARE_URL") },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -363,7 +363,7 @@ private fun EmptyState() {
 
 // --- helpers --------------------------------------------------------------------------------------
 
-private const val PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=net.devemperor.dictate"
+private const val SHARE_URL = "https://github.com/coreywonggithub/trilingual-keyboard"
 private val BAR_MAX_HEIGHT = 64.dp
 
 private fun shareStats(context: android.content.Context, text: String) {

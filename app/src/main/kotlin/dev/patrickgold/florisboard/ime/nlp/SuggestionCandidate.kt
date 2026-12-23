@@ -100,6 +100,15 @@ interface SuggestionCandidate {
 }
 
 /**
+ * A candidate which commits its visible text but deliberately keeps the supplied suffix as the
+ * editor's active composing text. Chinese Pinyin providers use this to let someone select one
+ * character at a time without retyping the rest of an unknown phrase.
+ */
+interface PartiallyCommittingSuggestionCandidate : SuggestionCandidate {
+    val remainingComposingText: String
+}
+
+/**
  * Default implementation for a word candidate (autocorrect and next/current word suggestion).
  *
  * @see SuggestionCandidate

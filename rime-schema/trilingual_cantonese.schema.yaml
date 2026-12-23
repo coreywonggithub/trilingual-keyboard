@@ -1,0 +1,69 @@
+# Rime schema: trilingual_cantonese
+# encoding: utf-8
+#
+# Cantonese input via TONELESS Hanyu Pinyin, Traditional Chinese output.
+# Ported from the Trilingual Keyboard (Android) lexicon. Word-level table input:
+# type the pinyin you'd type for each character (e.g. 唔該 = wugai, 係咪 = ximi, 行山 = hangshan OR xingshan).
+
+schema:
+  schema_id: trilingual_cantonese
+  name: 粵語漢拼
+  version: "0.1"
+  author:
+    - The Trilingual Keyboard Contributors
+  description: |
+    Cantonese via toneless Hanyu Pinyin, Traditional output.
+    係=xi 唔=wu 佢=qu 嘅=ge; multi-key polyphones (行 hang/xing) supported.
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中文, English ]
+  - name: full_shape
+    states: [ 半角, 全角 ]
+  - name: ascii_punct
+    states: [ 。，, ．， ]
+
+engine:
+  processors:
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - table_translator
+  filters:
+    - uniquifier
+
+speller:
+  alphabet: 'abcdefghijklmnopqrstuvwxyz'
+  delimiter: " '"
+
+translator:
+  dictionary: trilingual_cantonese
+  enable_charset_filter: false
+  enable_completion: true      # prefix completion: "wug" -> 唔該
+  enable_sentence: true        # greedy multi-word composition
+  enable_encoder: true
+  encode_commit_history: true
+  max_phrase_length: 8
+
+punctuator:
+  import_preset: default
+
+key_binder:
+  import_preset: default
+
+recognizer:
+  import_preset: default

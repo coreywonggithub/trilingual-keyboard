@@ -45,6 +45,7 @@ import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.lib.FlorisRect
 import dev.patrickgold.florisboard.lib.toIntOffset
+import kotlin.math.floor
 
 @Composable
 fun rememberPopupUiController(
@@ -312,6 +313,8 @@ class PopupUiController(
      * Updates the current selected key in extended popup according to the passed [xEvent] and [yEvent].
      * This function does nothing if the extended popup is not showing and will return false.
      *
+     * The selected element is the one drawn under the finger (see [popupElementAt]).
+     *
      * @param key Reference to the key currently controlling the popup.
      * @param xEvent The x coordinate of the MotionEvent.
      * @param yEvent The y coordinate of the MotionEvent.
@@ -325,65 +328,20 @@ class PopupUiController(
 
         val extRenderInfo = extRenderInfo ?: return false
         val baseBounds = extRenderInfo.baseBounds
-        val keyPopupDiffX = (key.visibleBounds.width - baseBounds.width) / 2.0f
-
-        val x = xEvent - key.visibleBounds.left
-        val y = yEvent - key.visibleBounds.top
-        val kX = x / baseBounds.width
-
-        // Check if out of boundary on y-axis
-        if (y < -baseBounds.height || y > 0.9f * baseBounds.height) {
-            return false
-        }
-
-        extRenderInfo.apply {
-            activeElementIndex = when {
-                anchorLeft -> when {
-                    // check if out of boundary on x-axis
-                    x < keyPopupDiffX - (anchorOffset + 1) * baseBounds.width ||
-                        x > (keyPopupDiffX + (row0count + 1 - anchorOffset) * baseBounds.width) -> {
-                        return false
-                    }
-                    // row 1
-                    y < 0 && row1count > 0 -> when {
-                        kX >= row1count - anchorOffset -> row1count - 1
-                        kX < -anchorOffset -> 0
-                        kX < 0 -> kX.toInt() - 1 + anchorOffset
-                        else -> kX.toInt() + anchorOffset
-                    }
-                    // row 0
-                    else -> when {
-                        kX >= row0count - anchorOffset -> row1count + row0count - 1
-                        kX < -anchorOffset -> row1count
-                        kX < 0 -> row1count + kX.toInt() - 1 + anchorOffset
-                        else -> row1count + kX.toInt() + anchorOffset
-                    }
-                }
-                anchorRight -> when {
-                    // check if out of boundary on x-axis
-                    x > key.visibleBounds.width - keyPopupDiffX + (anchorOffset + 1) * baseBounds.width ||
-                        x < (key.visibleBounds.width - keyPopupDiffX - (row0count + 1 - anchorOffset) * baseBounds.width) -> {
-                        return false
-                    }
-                    // row 1
-                    y < 0 && row1count > 0 -> when {
-                        kX >= anchorOffset -> row1count - 1
-                        kX < -(row1count - 1 - anchorOffset) -> 0
-                        kX < 0 -> row1count - 2 + kX.toInt() - anchorOffset
-                        else -> row1count - 1 + kX.toInt() - anchorOffset
-                    }
-                    // row 0
-                    else -> when {
-                        kX >= anchorOffset -> row1count + row0count - 1
-                        kX < -(row0count - 1 - anchorOffset) -> row1count
-                        kX < 0 -> row1count + row0count - 2 + kX.toInt() - anchorOffset
-                        else -> row1count + row0count - 1 + kX.toInt() - anchorOffset
-                    }
-                }
-                else -> -1
-            }
-        }
-
+        val index = popupElementAt(
+            x = xEvent,
+            y = yEvent,
+            extLeft = extRenderInfo.bounds.left,
+            extTop = extRenderInfo.bounds.top,
+            extRight = extRenderInfo.bounds.right,
+            elemWidth = baseBounds.width,
+            elemHeight = baseBounds.height * 0.4f,
+            row0count = extRenderInfo.row0count,
+            row1count = extRenderInfo.row1count,
+            anchorLeft = extRenderInfo.anchorLeft,
+            bottomLimit = key.visibleBounds.top + 0.9f * baseBounds.height,
+        ) ?: return false
+        activeElementIndex = index
         return true
     }
 
@@ -510,4 +468,52 @@ class PopupUiController(
         val orderedIndex: Int,
         val adjustedIndex: Int,
     )
+}
+
+/**
+ * Which extended-popup element sits under the finger at ([x], [y]), as its ordered index (row 1 first,
+ * then row 0, each left to right), or null when the finger has left the popup's catchment area.
+ *
+ * Upstream decided the row by whether the finger was above the top of the *key*, while row 0 is drawn
+ * half a key to one and a half keys above that line. So in every two-row popup (English `o`/`a`; 國/粵
+ * `o`, `u`, `a`, `e`, `i`) a finger resting on a bottom-row character selected the character drawn
+ * directly above it: aiming at `ö` gave `õ` ("Köln" became "kõ"). This
+ * picks the drawn cell instead. The columns are unchanged from upstream apart from a 5%-of-a-key
+ * centring error (it measured from the key's edge, not the popup's), the space left and right of the
+ * popup is the same one element as before, and the space above the popup is now one element for
+ * two-row popups too (upstream gave one-row popups that and two-row popups none). Below the popup,
+ * down to the key and beyond, the bottom row stays selected as before.
+ *
+ * @param extLeft left edge of the drawn popup box, in the same coordinates as [x].
+ * @param extTop top edge of the drawn popup box, in the same coordinates as [y].
+ * @param extRight right edge of the drawn popup box.
+ * @param elemWidth width of one drawn element.
+ * @param elemHeight height of one drawn row.
+ * @param row0count elements in the bottom row (the full-width one).
+ * @param row1count elements in the top row (0 for a one-row popup); a shorter top row is drawn
+ *   left-aligned when [anchorLeft], else right-aligned.
+ * @param bottomLimit the finger may go down to here before the popup is abandoned.
+ */
+internal fun popupElementAt(
+    x: Float,
+    y: Float,
+    extLeft: Float,
+    extTop: Float,
+    extRight: Float,
+    elemWidth: Float,
+    elemHeight: Float,
+    row0count: Int,
+    row1count: Int,
+    anchorLeft: Boolean,
+    bottomLimit: Float,
+): Int? {
+    if (row0count <= 0 || elemWidth <= 0f) return null
+    if (x < extLeft - elemWidth || x > extRight + elemWidth) return null
+    if (y < extTop - elemHeight || y > bottomLimit) return null
+    val inTopRow = row1count > 0 && y < extTop + elemHeight
+    val count = if (inTopRow) row1count else row0count
+    val shift = if (inTopRow && !anchorLeft) row0count - row1count else 0
+    val column = floor((x - extLeft) / elemWidth).toInt() - shift
+    val inRow = column.coerceIn(0, count - 1)
+    return if (inTopRow) inRow else row1count + inRow
 }

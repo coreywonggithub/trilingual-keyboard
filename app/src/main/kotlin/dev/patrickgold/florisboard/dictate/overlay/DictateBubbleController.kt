@@ -832,7 +832,7 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
         ) {
             service.startMicForeground()
             weStartedDictation = true
-            DictateController.sendRetainedAudio(context)
+            DictateController.sendRetainedAudio(context, DictateController.OutputTarget.OVERLAY)
             return
         }
         // Promote the service to a microphone foreground service *before* recording starts, so the mic
@@ -872,7 +872,8 @@ class DictateBubbleController(private val service: DictateAccessibilityService) 
                     state.message
                 }
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                holdVisual(ERROR_HOLD_MS, FlashKind.ERROR)
+                // A notice, such as a stop of the user's own, is no failure.
+                if (!state.neutral) holdVisual(ERROR_HOLD_MS, FlashKind.ERROR)
             }
             is DictateController.UiState.Idle -> {
                 val finishedWork = prevState is DictateController.UiState.Transcribing ||

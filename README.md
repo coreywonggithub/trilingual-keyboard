@@ -1,207 +1,98 @@
-<div align="center">
+<p align="center"><img src="img/icon.png" alt="" width="112"></p>
 
-<img src="img/Icon_512x512_2_round.png" alt="Dictate Keyboard logo" width="120">
+<h1 align="center">Trilingual Keyboard</h1>
 
-# Dictate Keyboard
+<p align="center">One Android keyboard for English, 國語 and 粵語, with dictation that follows you when you mix them.</p>
 
-### Speak instead of type — in any app.
+<p align="center"><img src="img/folded.png" alt="The keyboard between words, with the light, the tools and the languages, and while typing Cantonese, with the words across the whole bar" width="820"></p>
 
-A powerful Whisper AI keyboard for dictation, real-time transcription and typing.
+**For people who speak Cantonese but type in pinyin.** Maybe you learned pinyin at school and Cantonese at home. You know
+how to say it, you know the characters, but you never learned Jyutping or Cangjie, and a normal pinyin keyboard keeps
+offering you Mandarin. Here you type the pinyin you know, and Cantonese comes out.
 
-<p>
-  <a href="https://dictatekeyboard.com"><img alt="Website" src="https://img.shields.io/badge/website-dictatekeyboard.com-30B7E6?labelColor=1b1e2b&logo=googlechrome&logoColor=white"></a>
-  <a href="https://github.com/DevEmperor/DictateKeyboard/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/DevEmperor/DictateKeyboard?color=30B7E6&labelColor=1b1e2b&label=release"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/DevEmperor/DictateKeyboard?color=30B7E6&labelColor=1b1e2b"></a>
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%206%2B-30B7E6?labelColor=1b1e2b">
-  <a href="https://github.com/DevEmperor/DictateKeyboard/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/DevEmperor/DictateKeyboard?color=30B7E6&labelColor=1b1e2b"></a>
-  <a href="https://github.com/sponsors/DevEmperor"><img alt="Sponsors" src="https://img.shields.io/github/sponsors/DevEmperor?color=30B7E6&labelColor=1b1e2b&label=sponsors"></a>
-  <a href="https://github.com/DevEmperor/DictateKeyboard/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/DevEmperor/DictateKeyboard?style=social"></a>
-</p>
+That is how I type, and I switch between English, Mandarin and Cantonese in the middle of a sentence. No keyboard I tried
+was made for that, so I made one. It is free, as it is. Take it, change it, share it.
 
-<p>
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white">
-  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-4285F4?logo=jetpackcompose&logoColor=white">
-</p>
+> 識講廣東話，但係慣咗用拼音打字？呢個鍵盤就係為你而做。唔使學粵拼、倉頡或者速成，用漢語拼音就可以打出口語粵語，
+> 例如 `wugai` → 唔該、`ximi` → 係咪。國語同廣東話嘅字庫分開，唔會撈亂。英文、國語、廣東話㩒一下就轉，亦支援注音。
+> 語音輸入聽得明中英夾雜，永遠出繁體字。免費，歡迎拿去用、拿去改。
 
-<table align="center">
-  <tr>
-    <td valign="middle"><a href="https://play.google.com/store/apps/details?id=net.devemperor.dictate"><img alt="Get it on Google Play" width="300" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png"/></a></td>
-    <td valign="middle"><a href="https://paypal.me/DevEmperor"><img alt="Donate with PayPal" width="200" src="https://www.paypalobjects.com/webstatic/en_US/i/buttons/PP_logo_h_150x38.png"/></a></td>
-  </tr>
-</table>
+## What it does
 
-</div>
+**Three languages, one tap each.** EN, 國 and 粵 sit at the edge of the keyboard. One tap picks a language, with no
+cycling and no holding. Each has its own color, so you see which one is on without reading.
 
----
+**Cantonese by Hanyu Pinyin.** Spell each character the way you would in Mandarin and get written Cantonese: `wugai` for
+唔該, `nixibiandu` for 你喺邊度. No tones needed. 國 types Mandarin the same way, in Traditional characters. 注 (Zhuyin, 大千
+layout) can be turned on in the settings.
 
-> **Note:** This is a complete rebuild of Dictate as a full, standalone keyboard on top of
-> [**FlorisBoard**](https://github.com/florisboard/florisboard), replacing the original Java
-> app that powered Dictate v1–v3. The previous Java codebase is preserved on the
-> [`legacy-java`](https://github.com/DevEmperor/Dictate/tree/legacy-java) branch.
+**Mandarin and Cantonese never get mixed up.** Each has its own dictionary and its own memory. Type `ximi` in 國 and you
+get 洗米, type it in 粵 and you get 係咪. The words you pick in one never change what the other offers you.
 
----
+**One bar that never moves.** Tools, words and languages share one row above the keys. While you pick a Chinese word, the
+words take the whole bar. Your app never jumps up and down.
 
-## 🎬 See it in action
+**Dictation as a light.** Tap the light and talk. It takes the color of your language while it listens, and turns every
+color while it works. Chinese always comes out in Traditional characters, and Cantonese stays Cantonese.
 
-<table>
-  <tr>
-    <td width="330" align="center">
-      <img src="img/dictate_demo.gif" alt="Dictate in action" width="300">
-    </td>
-    <td valign="middle">
-      <h3>Speak, and it's typed.</h3>
-      Tap the mic, talk naturally, and watch clean, punctuated text land in <b>any</b> app —
-      in real time. Prefer keys? Glide-type with word suggestions and autocorrect. Need it
-      more formal, translated or summarised? Hand it to an AI rewording prompt.
-    </td>
-  </tr>
-</table>
+<p align="center"><img src="img/light.png" alt="The light when it is ready, listening and working" width="640"></p>
 
-<br>
+**Made for folding phones too.** Opened, the keyboard splits in two and the languages run down the right edge, where your
+thumb is. The gap and the space between the keys can be set.
 
-## 📸 Screenshots
+<p align="center"><img src="img/open.png" alt="The keyboard on an open folding phone, split in two with the languages down the right edge" width="640"></p>
 
-<table>
-  <tr>
-    <td><img src="img/banner_01_en-EN.png" width="175"></td>
-    <td><img src="img/banner_02_en-EN.png" width="175"></td>
-    <td><img src="img/banner_07_en-EN.png" width="175"></td>
-    <td><img src="img/banner_04_en-EN.png" width="175"></td>
-  </tr>
-  <tr>
-    <td><img src="img/banner_03_en-EN.png" width="175"></td>
-    <td><img src="img/banner_05_en-EN.png" width="175"></td>
-    <td><img src="img/banner_06_en-EN.png" width="175"></td>
-    <td><img src="img/banner_08_en-EN.png" width="175"></td>
-  </tr>
-</table>
+<p align="center"><sub>The top picture is from a phone. The light and the open keyboard are drawings.</sub></p>
 
-<br>
+It also has everything of the keyboards it is built on: swipe typing, autocorrect, emoji, GIFs, clipboard history,
+themes, and rewording of a text with AI.
 
-## 📲 Installation
+## Install
 
-**The app is available on [Google Play](https://play.google.com/store/apps/details?id=net.devemperor.dictate)**
-(for a small fee that supports continued development), giving you easy installation and free
-lifetime updates. Just tap the badge above or [this link](https://play.google.com/store/apps/details?id=net.devemperor.dictate).
+*The app file is on its way: it goes on the releases page as soon as it has been tried on a phone.*
 
-> **Existing users:** the new keyboard keeps the same app identity and signing key, so your
-> settings carry over on update — no reinstall, no lost configuration.
+1. Download the `.apk` file from the [releases page](https://github.com/coreywonggithub/trilingual-keyboard/releases) on
+   your phone and open it. Android asks once whether you allow installing from there.
+2. Follow the setup in the app: turn the keyboard on and choose it.
+3. For dictation, add your own key for a speech service (OpenAI, Groq, Google Gemini and others), or download a model
+   that runs on the phone without internet. Typing needs neither.
 
-<br>
+Needs Android 8 or later. I use it on an OPPO foldable, and used it on a large Samsung before. On other
+phones it is untested.
 
-## ✨ What is Dictate?
+## Your privacy
 
-**Dictate** is an easy-to-use keyboard for transcribing and dictating. It uses
-[OpenAI Whisper](https://openai.com/index/whisper/) in the background, which delivers
-extremely accurate results for
-[many different languages](https://platform.openai.com/docs/guides/speech-to-text/supported-languages),
-complete with punctuation — plus custom AI rewording powered by leading models from OpenAI,
-Google Gemini and many other providers.
+There is no server behind this keyboard, no ads and no tracking. What you type and what the keyboard learns stay on your
+phone. Dictation goes straight from your phone to the service you choose, with your own key. The details are in the
+[privacy page](PRIVACY_POLICY.md).
 
-Instead of pecking at keys, just tap the microphone, speak, and watch your words appear —
-now in real time — as clean, formatted text in any app. Prefer to type? Dictate is a
-complete keyboard too, with glide typing, word suggestions and autocorrect. Need the text
-more formal, translated, summarised, or fixed-up? Hand it to a rewording prompt and let the
-model do the work. With the floating button you can even dictate straight into apps while
-another keyboard is open.
+## Build it yourself
 
-<br>
+You need a Mac or Linux computer with JDK 17 and the Android SDK. The Chinese engine script is written for a Mac.
 
-## 🎤 Features
+```bash
+tools/fetch-sherpa-onnx.sh      # speech on the phone
+tools/build-rime-android.sh     # the Chinese engine (NDK 29.0.14206865 and CMake 4.1.2)
+./gradlew :app:assembleDebug
+```
 
-- **Voice dictation with Whisper AI** — highly accurate speech-to-text in dozens of languages, with automatic punctuation. It's so sensitive you can literally *whisper* and still get a clean transcription.
-- **Real-time transcription** — watch your words appear live as you speak, streaming from OpenAI, Deepgram, Soniox, AssemblyAI or ElevenLabs.
-- **On-device transcription** — dictate completely offline with a downloadable on-device model (Whisper, NVIDIA Parakeet or a German-specialised Parakeet): no internet needed and nothing ever leaves your phone. Models keep downloading in the background even if you leave the app.
-- **Transcription history** — every dictation is saved to a searchable history you can re-insert, replay, re-transcribe or pin, with full control over how long audio is kept.
-- **Long-form dictation** — speak for as long as you like: long recordings are transcribed in the background in segments, so you get your text sooner and never hit a length limit.
-- **Glide typing, suggestions & autocorrect** — Dictate is now a complete typing keyboard too: swipe across the keys to type whole words, with per-language dictionaries, word suggestions, spell check and autocorrect.
-- **Classic keyboard-free dictation layout** — bring back the pure, voice-first screen from Dictate 3: lock it in, or keep it just a swipe away from the full keyboard — now with a fully customizable action row (drag & drop), an Enter-key symbol popup and long-form controls.
-- **Wear OS keyboard** — dictate straight from your watch, tethered through your phone or fully standalone.
-- **Floating dictation button** — dictate straight into **any** app, even when another keyboard is active. Pick from three styles (Pill, Ring, Orb), watch a live waveform while you speak, drag it anywhere with edge-snapping, set its color and size, and long-press to reword.
-- **AI rewording & rewriting** — turn a selection into something more formal, casual, translated, summarised, or anything you define with custom prompts, with adjustable reasoning effort.
-- **Community prompt library** — browse rewording prompts shared by others and install them in a tap, or publish your own.
-- **Dictation statistics** — track how much you've dictated and typed, with milestones and a home-screen overview.
-- **Find & replace rules** — automatically fix recurring words, names or phrases in every transcript.
-- **Single-call multimodal mode** — let one audio-capable AI model transcribe *and* format in a single request, for lower latency and cost.
-- **Custom prompts & snippets** — build your own reword actions; reusable text snippets are inserted instantly without an API call.
-- **GIF search** — search and insert GIFs right from the keyboard, powered by [KLIPY](https://klipy.com). Add your own free KLIPY API key (bring-your-own-key, like the AI providers); search terms are only sent while the GIF panel is open.
-- **Searchable settings** — find any option by name and jump straight to it, no digging through menus.
-- **Bring your own key & provider** — use your own API key with OpenAI, Google Gemini, Groq, Mistral, OpenRouter, Anthropic, Soniox, Deepgram, AssemblyAI, ElevenLabs and other compatible endpoints, so you stay in control of usage and cost.
-- **A real, full keyboard** *(courtesy of the FlorisBoard base):*
-  - Huge variety of keyboard layouts and easy language/subtype switching
-  - Full theme customization with day/night presets, automatic switching and a high-contrast E-Reader theme
-  - Emoji keyboard, clipboard manager & cursor tools
-  - One-handed / compact mode, gesture actions, customizable key sound & haptic feedback
-- **Privacy-respecting by design** — no tracking; your audio goes only to the AI provider you configure.
+How the languages are kept apart is described in [docs/TRILINGUAL-IME-ARCHITECTURE.md](docs/TRILINGUAL-IME-ARCHITECTURE.md).
+The Cantonese dictionary also works on a computer or an iPhone: see [rime-schema](rime-schema/README.md).
 
-<p align="center"><i>Bring your own API key — Dictate works with:</i></p>
-<p align="center">
-  <img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-412991?logo=openai&logoColor=white">
-  <img alt="Google Gemini" src="https://img.shields.io/badge/Google%20Gemini-4285F4?logo=googlegemini&logoColor=white">
-  <img alt="Groq" src="https://img.shields.io/badge/Groq-F55036">
-  <img alt="Deepgram" src="https://img.shields.io/badge/Deepgram-13EF93?labelColor=101820">
-  <img alt="AssemblyAI" src="https://img.shields.io/badge/AssemblyAI-5D5DFF">
-  <img alt="ElevenLabs" src="https://img.shields.io/badge/ElevenLabs-111111">
-  <img alt="Soniox" src="https://img.shields.io/badge/Soniox-2A6DF4">
-  <img alt="Mistral" src="https://img.shields.io/badge/Mistral-FA520F">
-  <img alt="OpenRouter" src="https://img.shields.io/badge/OpenRouter-6467F2">
-  <img alt="Anthropic" src="https://img.shields.io/badge/Anthropic-D97757?logo=anthropic&logoColor=white">
-  <img alt="Ollama" src="https://img.shields.io/badge/Ollama-111111?logo=ollama&logoColor=white">
-  <img alt="and more" src="https://img.shields.io/badge/%2B%20more-30B7E6">
-</p>
+## Thanks
 
-<br>
+This keyboard stands on the work of others:
 
-## 🧱 Built on FlorisBoard
+- [Dictate Keyboard](https://github.com/DevEmperor/DictateKeyboard) by DevEmperor, which this is a changed version of. All
+  of the dictation started there. If you like it, [support its maker](https://paypal.me/DevEmperor).
+- [FlorisBoard](https://github.com/florisboard/florisboard) by Patrick Goldinger and contributors, the keyboard under both.
+- [Rime](https://github.com/rime/librime), [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict) and
+  [McBopomofo](https://github.com/openvanilla/McBopomofo) for the Chinese engine and words, and
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) for speech on the phone.
 
-Dictate Keyboard is a fork of [**FlorisBoard**](https://github.com/florisboard/florisboard),
-an open-source, privacy-respecting keyboard created by
-[Patrick Goldinger](https://github.com/patrickgold) and
-[The FlorisBoard Contributors](https://github.com/florisboard/florisboard/graphs/contributors).
-Their work provides the entire keyboard foundation — layouts, theming, gesture handling,
-clipboard tools and the IME plumbing — on top of which Dictate adds its voice-dictation and
-AI-rewording layer.
+Neither Dictate Keyboard nor FlorisBoard is responsible for this version. Please do not send them its problems.
 
-Huge thanks to the FlorisBoard team. FlorisBoard is licensed under the Apache License 2.0;
-see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) for full attribution.
+## License
 
-<br>
-
-## 🤝 Contributing
-
-The best way to help right now is to **[open an issue](https://github.com/DevEmperor/DictateKeyboard/issues)**
-with bug reports, ideas or feedback. Full contribution and community guidelines will be
-published as the project matures. Thank you! 🙏
-
-<br>
-
-## 📄 License & attribution
-
-Dictate Keyboard is released under the terms of the
-[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
-
-- This project is a fork of **FlorisBoard** — Copyright © The FlorisBoard Contributors,
-  licensed under Apache-2.0.
-- See [`LICENSE`](LICENSE) for the full license text and [`NOTICE`](NOTICE) for required
-  attribution notices.
-- Speech recognition is powered by [OpenAI Whisper](https://openai.com/index/whisper/).
-- GIF search is powered by [KLIPY](https://klipy.com); GIFs are served by KLIPY under their terms.
-
-<br>
-
-## ❤️ Support &amp; sponsors
-
-Dictate is free and open source, built in my spare time. If it makes your day a little
-easier, you can support development by
-[buying the app on Google Play](https://play.google.com/store/apps/details?id=net.devemperor.dictate),
-[sponsoring me on GitHub](https://github.com/sponsors/DevEmperor),
-or [donating via PayPal](https://paypal.me/DevEmperor). Every bit helps — thank you! 🙏
-
-**Dictate's sponsors — thank you!** 🎉
-
-<!-- SPONSORS:START -->
-<p>
-  <a href="https://github.com/cnfatman"><img src="https://github.com/cnfatman.png" width="72" alt="Codename: Fatman" title="Codename: Fatman — Dictate's first sponsor 💖"></a>
-  <a href="https://github.com/george1612"><img src="https://github.com/george1612.png" width="72" alt="george1612" title="george1612"></a>
-</p>
-<!-- SPONSORS:END -->
+The code is under the [Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). The dictionaries have their own licenses,
+listed in [data_attributions.txt](app/src/main/assets/license/data_attributions.txt).

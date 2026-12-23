@@ -534,18 +534,18 @@
     <string name="backup_and_restore__restore__success">Daten erfolgreich wiederhergestellt!</string>
     <string name="backup_and_restore__restore__failure">Wiederherstellung der Daten fehlgeschlagen: {error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Dictate Fehlermeldung</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Entschuldigung für die Unannehmlichkeiten, aber Dictate ist aufgrund eines unerwarteten Fehlers abgestürzt.</string>
-    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Wenn du diesen Fehler melden möchtest, prüfe zuerst im Issue Tracker auf Github, ob der Absturz bereits gemeldet worden ist.\nFalls nicht, kopiere den erzeugten Absturzbericht und erstelle ein neues Problem. Benutze die \"%s\"-Vorlage, gib die Beschreibung und die Schritte zum Reproduzieren des Fehlers an und füge am Ende den erzeugten Absturzbericht hinzu. Dies hilft, Dictate für alle besser und stabiler zu machen. Vielen Dank!</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Trilingual Keyboard Fehlermeldung</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Entschuldigung für die Unannehmlichkeiten, aber Trilingual Keyboard ist aufgrund eines unerwarteten Fehlers abgestürzt.</string>
+    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Wenn du diesen Fehler melden möchtest, prüfe zuerst im Issue Tracker auf Github, ob der Absturz bereits gemeldet worden ist.\nFalls nicht, kopiere den erzeugten Absturzbericht und erstelle ein neues Problem. Benutze die \"%s\"-Vorlage, gib die Beschreibung und die Schritte zum Reproduzieren des Fehlers an und füge am Ende den erzeugten Absturzbericht hinzu. Dies hilft, Trilingual Keyboard für alle besser und stabiler zu machen. Vielen Dank!</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">In die System-Zwischenablage kopieren</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">In die System-Zwischenablage kopiert</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">Kopieren zur System-Zwischenablage nicht möglich: Zwischenablagen-Manager-Instanz nicht gefunden</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Öffne \"Issue Tracker\" (github.com)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Schließen</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Dictate Fehlermeldungen</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate funktioniert nicht mehr …</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Trilingual Keyboard Fehlermeldungen</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard funktioniert nicht mehr …</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Tippen, um Details anzuzeigen</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Dictate funktioniert zum wiederholten Male nicht …</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Trilingual Keyboard funktioniert zum wiederholten Male nicht …</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Um eine endlose Absturzschleife zu verhindern, wurde automatisch auf die zuvor benutzte Tastatur zurückgegriffen. Tippen, um die Fehlermeldung anzuzeigen</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">Zwischenablage</string>

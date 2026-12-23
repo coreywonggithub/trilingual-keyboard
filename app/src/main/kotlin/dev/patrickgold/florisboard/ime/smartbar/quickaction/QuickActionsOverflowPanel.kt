@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.smartbar.quickaction
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -29,10 +30,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
+import dev.patrickgold.florisboard.ime.smartbar.BarTool
+import dev.patrickgold.florisboard.ime.smartbar.toolsBehindTheDots
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -41,8 +45,12 @@ import org.florisboard.lib.snygg.ui.SnyggBox
 import org.florisboard.lib.snygg.ui.SnyggButton
 import org.florisboard.lib.snygg.ui.SnyggText
 
+/**
+ * @param inTheBar with two bars: the tools already in the bar, so everything else is listed here.
+ * @param endPadding room for the languages down the right edge.
+ */
 @Composable
-fun QuickActionsOverflowPanel() {
+internal fun QuickActionsOverflowPanel(inTheBar: List<BarTool>? = null, endPadding: Dp = 0.dp) {
     val prefs by FlorisPreferenceStore
     val context = LocalContext.current
     val keyboardManager by context.keyboardManager()
@@ -59,8 +67,12 @@ fun QuickActionsOverflowPanel() {
             (dynamicActions.size - keyboardManager.smartbarVisibleDynamicActionsCount).coerceIn(dynamicActions.indices)
         }
     }
-    val visibleActions = remember(actionArrangement, dynamicActionsCountToShow, promptsLayout) {
-        dynamicActions.takeLast(dynamicActionsCountToShow)
+    val visibleActions = remember(actionArrangement, dynamicActionsCountToShow, promptsLayout, inTheBar) {
+        if (inTheBar != null) {
+            toolsBehindTheDots(actionArrangement, promptsLayout, inTheBar)
+        } else {
+            dynamicActions.takeLast(dynamicActionsCountToShow)
+        }
     }
 
     SnyggBox(
@@ -71,7 +83,8 @@ fun QuickActionsOverflowPanel() {
     ) {
         LazyVerticalGrid(
             modifier = Modifier
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .padding(end = endPadding),
             columns = GridCells.Adaptive(FlorisImeSizing.smartbarHeight.coerceAtLeast(1.dp) * 2.2f),
         ) {
             items(visibleActions) { action ->

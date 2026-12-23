@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.R
-import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.ime.theme.keyboardAccent
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.florisboard.dictate.DictateController
 import dev.patrickgold.florisboard.dictate.data.prompts.PromptModel
@@ -223,8 +223,7 @@ internal fun DictatePromptChip(
     // tap target while taking less width — used for the live-prompt chip in the compact row.
     iconOnly: Boolean = false,
 ) {
-    val prefs by FlorisPreferenceStore
-    val accent by prefs.theme.accentColor.collectAsState() // follows the user's keyboard accent.
+    val accent = keyboardAccent()
     SnyggRow(
         elementName = FlorisImeUi.SmartbarActionTile.elementName,
         modifier = modifier,

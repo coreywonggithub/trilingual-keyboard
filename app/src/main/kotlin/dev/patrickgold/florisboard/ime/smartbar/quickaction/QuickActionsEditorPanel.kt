@@ -233,6 +233,7 @@ fun QuickActionsEditorPanel() {
                 if (stickyAction != NoopAction && stickyAction != DragMarkerAction) stickyAction else null,
                 dynamicActions.filter { it != NoopAction && it != DragMarkerAction },
                 hiddenActions.filter { it != NoopAction && it != DragMarkerAction },
+                version = QuickActionArrangement.CURRENT_VERSION,
             )
             runBlocking {
                 prefs.smartbar.actionArrangement.set(newActionArrangement)

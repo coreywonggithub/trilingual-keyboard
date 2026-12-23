@@ -76,6 +76,7 @@ import dev.patrickgold.florisboard.dictate.dictateProxyConfig
 import dev.patrickgold.florisboard.dictate.provider.LocalModelCatalog
 import dev.patrickgold.florisboard.dictate.provider.LocalModelManager
 import dev.patrickgold.florisboard.dictate.provider.OpenAiCompatibleClient
+import dev.patrickgold.florisboard.dictate.provider.OpenAiModelRetirements
 import dev.patrickgold.florisboard.dictate.provider.ProviderAccount
 import dev.patrickgold.florisboard.dictate.provider.ProviderAccounts
 import dev.patrickgold.florisboard.dictate.provider.ProviderPreset
@@ -133,6 +134,14 @@ fun DictateProvidersScreen() = FlorisScreen {
                         .forEach { add(it.id to it.displayName) }
                     customAccounts.forEach { add(it.providerId to customLabel(it)) }
                 },
+                needsConfiguration = { providerId ->
+                    val preset = ProviderRegistry.byId(providerId)
+                    val account = accounts[providerId]
+                    account == null ||
+                        (preset?.apiKeyUrl != null && !account.hasKey) ||
+                        (preset?.capabilities?.transcription != false && account.transcriptionModel.isBlank())
+                },
+                onConfigure = { providerId -> editingId = providerId },
             )
             // When the active transcription provider runs single-call multimodal (#130), rewording happens
             // inside that one call, so the rewording provider here is currently unused — surfaced as a
@@ -337,10 +346,16 @@ private fun RewordingProviderPreference(entries: List<Pair<String, String>>, sho
  * local fallback is meaningless there). Both the selection and the toggle are committed on confirm.
  */
 @Composable
-private fun TranscriptionProviderPreference(entries: List<Pair<String, String>>) {
+private fun TranscriptionProviderPreference(
+    entries: List<Pair<String, String>>,
+    needsConfiguration: (String) -> Boolean,
+    onConfigure: (String) -> Unit,
+) {
     val prefs by FlorisPreferenceStore
     val scope = rememberCoroutineScope()
     val selectedId by prefs.dictate.transcriptionProviderId.collectAsState()
+    val rewordingId by prefs.dictate.rewordingProviderId.collectAsState()
+    val accounts by prefs.dictate.providerAccounts.collectAsState()
     val fallbackEnabled by prefs.dictate.localFallbackEnabled.collectAsState()
     var open by remember { mutableStateOf(false) }
 
@@ -362,11 +377,23 @@ private fun TranscriptionProviderPreference(entries: List<Pair<String, String>>)
             confirmLabel = stringRes(R.string.action__ok),
             dismissLabel = stringRes(R.string.action__cancel),
             onConfirm = {
+                val configureAfterSelection = needsConfiguration(sel)
+                val rewordingAccount = accounts[rewordingId]
+                val pairRewordingProvider =
+                    ProviderRegistry.byId(sel)?.capabilities?.chat == true &&
+                    (rewordingAccount == null ||
+                        (rewordingAccount.apiKey.isBlank() && rewordingAccount.chatModel.isBlank()))
                 scope.launch {
                     prefs.dictate.transcriptionProviderId.set(sel)
+                    if (pairRewordingProvider) {
+                        prefs.dictate.rewordingProviderId.set(sel)
+                    }
                     prefs.dictate.localFallbackEnabled.set(fb)
                 }
                 open = false
+                if (configureAfterSelection) {
+                    onConfigure(sel)
+                }
             },
             onDismiss = { open = false },
         ) {
@@ -482,12 +509,32 @@ private fun ProviderEditorDialog(
     }
     var transcriptionModel by remember { mutableStateOf(account.transcriptionModel) }
     var chatModel by remember { mutableStateOf(account.chatModel) }
+    var realtimeModel by remember { mutableStateOf(account.realtimeModel) }
+    var showRealtimePicker by remember { mutableStateOf(false) }
     // Live catalog cache, updated when the picker fetches; persisted together with the rest on confirm.
     var cachedModels by remember { mutableStateOf(account.cachedModels) }
     var cachedAudioModels by remember { mutableStateOf(account.cachedAudioModels) }
     var cachedTranscriptionModels by remember { mutableStateOf(account.cachedTranscriptionModels) }
     var transcriptionViaChat by remember { mutableStateOf(account.transcriptionViaChat) }
     var pickerKind by remember { mutableStateOf<ModelKind?>(null) }
+
+    // OpenRouter's catalog contains both ordinary text Qwen models and dedicated Qwen ASR. A text-only
+    // model can be typed into the free-form field, but sending it to /audio/transcriptions will fail.
+    // Once the live catalog is known, stop that configuration from being saved and explain the fix.
+    val selectedModel = transcriptionModel.trim()
+    val modelLooksLikeStt = selectedModel.lowercase().let { id ->
+        listOf("whisper", "transcribe", "transcription", "stt", "asr", "voxtral", "chirp", "parakeet")
+            .any(id::contains)
+    }
+    val knownTextOnlyTranscriptionModel =
+        preset?.id == ProviderRegistry.OPENROUTER.id &&
+        !transcriptionViaChat &&
+        selectedModel.isNotEmpty() &&
+        cachedModels.any { it.equals(selectedModel, ignoreCase = true) } &&
+        cachedTranscriptionModels.none { it.equals(selectedModel, ignoreCase = true) } &&
+        !modelLooksLikeStt
+    val knownDedicatedSingleCallModel =
+        transcriptionViaChat && selectedModel.isNotEmpty() && modelLooksLikeStt
 
     // Effective preset to drive the model picker / connection test. Custom endpoints get a base-URL-only
     // preset; a base-URL-editable built-in (Ollama, #136) uses the edited URL over its localhost default.
@@ -526,6 +573,9 @@ private fun ProviderEditorDialog(
         dismissLabel = stringRes(R.string.action__cancel),
         neutralLabel = if (onDelete != null) stringRes(R.string.action__delete) else null,
         onConfirm = {
+            if (knownTextOnlyTranscriptionModel || knownDedicatedSingleCallModel) {
+                return@JetPrefAlertDialog
+            }
             onSave(
                 account.copy(
                     displayName = displayName.trim(),
@@ -533,6 +583,7 @@ private fun ProviderEditorDialog(
                     customBaseUrl = baseUrl.trim(),
                     transcriptionModel = transcriptionModel.trim(),
                     chatModel = chatModel.trim(),
+                    realtimeModel = realtimeModel.trim(),
                     cachedModels = cachedModels,
                     cachedAudioModels = cachedAudioModels,
                     cachedTranscriptionModels = cachedTranscriptionModels,
@@ -555,7 +606,15 @@ private fun ProviderEditorDialog(
                 onActiveModelChange = { transcriptionModel = it },
             )
         } else {
-        Column {
+        val scrollState = rememberScrollState()
+        val scrollbarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        Column(
+            modifier = Modifier
+                .heightIn(max = 480.dp)
+                .verticalScrollbar(scrollState, scrollbarColor)
+                .verticalScroll(scrollState)
+                .padding(end = 6.dp),
+        ) {
             if (isCustom) {
                 EditorField(
                     label = stringRes(R.string.dictate__providers_field_name),
@@ -594,10 +653,40 @@ private fun ProviderEditorDialog(
                     onValueChange = { transcriptionModel = it },
                     placeholder = preset?.defaultTranscriptionModel
                         ?: stringRes(R.string.dictate__model_placeholder),
-                    onBrowse = { pickerKind = ModelKind.TRANSCRIPTION },
+                    onBrowse = {
+                        pickerKind = if (transcriptionViaChat) {
+                            ModelKind.AUDIO_CHAT
+                        } else {
+                            ModelKind.TRANSCRIPTION
+                        }
+                    },
                 )
-                // Real-time streaming model (issue #128) is intentionally not exposed: every provider has
-                // effectively one usable streaming model, so the engine always uses the preset default.
+                if (knownTextOnlyTranscriptionModel) {
+                    Text(
+                        text = stringRes(R.string.dictate__providers_model_not_stt),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+                RetiringModelNote(effectivePreset.baseUrl, transcriptionModel)
+                // Streaming models use a different endpoint/protocol from normal STT models. Keep the
+                // field separate so provider defaults can evolve without overloading the batch picker.
+                if (preset?.supportsRealtime == true) {
+                    EditorField(
+                        label = stringRes(R.string.dictate__providers_field_realtime_model),
+                        value = realtimeModel,
+                        onValueChange = { realtimeModel = it },
+                        placeholder = preset.defaultRealtimeModel
+                            ?: stringRes(R.string.dictate__model_placeholder),
+                        onBrowse = if (preset.curatedRealtimeModels.isNotEmpty()) {
+                            { showRealtimePicker = true }
+                        } else {
+                            null
+                        },
+                    )
+                    RetiringModelNote(effectivePreset.baseUrl, realtimeModel)
+                }
             }
             // Rewording model is unused while single-call multimodal is on (one model does both, #130).
             if (showChat && !transcriptionViaChat) {
@@ -609,6 +698,7 @@ private fun ProviderEditorDialog(
                         ?: stringRes(R.string.dictate__model_placeholder),
                     onBrowse = { pickerKind = ModelKind.CHAT },
                 )
+                RetiringModelNote(effectivePreset.baseUrl, chatModel)
             }
             // Single-call multimodal (issue #130): kept at the bottom; when on, this one model transcribes
             // and formats in a single request (the rewording model above is hidden). Offered for any
@@ -618,8 +708,10 @@ private fun ProviderEditorDialog(
             if (showTranscription && showChat) {
                 // Only warn when we positively know the model isn't audio-capable (catalog has modality
                 // data and the chosen model isn't in it) — never for providers that don't report it.
-                val knownNotAudio = cachedAudioModels.isNotEmpty() &&
-                    transcriptionModel.trim() !in cachedAudioModels
+                val knownNotAudio = (
+                    cachedAudioModels.isNotEmpty() &&
+                        transcriptionModel.trim() !in cachedAudioModels
+                    ) || knownDedicatedSingleCallModel
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -656,7 +748,7 @@ private fun ProviderEditorDialog(
             kind = kind,
             preset = effectivePreset,
             apiKey = apiKey,
-            current = if (kind == ModelKind.TRANSCRIPTION) transcriptionModel else chatModel,
+            current = if (kind == ModelKind.CHAT) chatModel else transcriptionModel,
             cachedModels = cachedModels,
             cachedAudioModels = cachedAudioModels,
             cachedTranscriptionModels = cachedTranscriptionModels,
@@ -664,10 +756,73 @@ private fun ProviderEditorDialog(
                 cachedModels = ids; cachedAudioModels = audioIds; cachedTranscriptionModels = sttIds
             },
             onPick = { picked ->
-                if (kind == ModelKind.TRANSCRIPTION) transcriptionModel = picked else chatModel = picked
+                if (kind == ModelKind.CHAT) chatModel = picked else transcriptionModel = picked
             },
             onDismiss = { pickerKind = null },
         )
+    }
+
+    if (showRealtimePicker && preset != null) {
+        RealtimeModelPickerDialog(
+            models = preset.curatedRealtimeModels,
+            default = preset.defaultRealtimeModel,
+            current = realtimeModel,
+            onPick = { realtimeModel = it },
+            onDismiss = { showRealtimePicker = false },
+        )
+    }
+}
+
+/**
+ * Picker for a provider's curated realtime models. An empty stored value follows the preset default,
+ * so an app update can migrate users who have not explicitly pinned an older model.
+ */
+@Composable
+private fun RealtimeModelPickerDialog(
+    models: List<String>,
+    default: String?,
+    current: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    JetPrefAlertDialog(
+        title = stringRes(R.string.dictate__providers_field_realtime_model),
+        dismissLabel = stringRes(R.string.action__cancel),
+        onDismiss = onDismiss,
+    ) {
+        Column {
+            models.forEach { model ->
+                val isDefault = model == default
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onPick(if (isDefault) "" else model)
+                            onDismiss()
+                        }
+                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = current == model || (current.isBlank() && isDefault),
+                        onClick = {
+                            onPick(if (isDefault) "" else model)
+                            onDismiss()
+                        },
+                    )
+                    Column(modifier = Modifier.padding(start = 8.dp)) {
+                        Text(model, style = MaterialTheme.typography.bodyLarge)
+                        if (isDefault) {
+                            Text(
+                                stringRes(R.string.dictate__providers_realtime_model_default),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -753,39 +908,74 @@ private fun EditorField(
 ) {
     // Secret fields (API keys) start masked but can be revealed with the eye toggle (issue #195).
     var reveal by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        modifier = Modifier.padding(top = 8.dp),
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        label = { Text(label) },
-        placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
-        visualTransformation = if (isSecret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (isSecret) KeyboardType.Password else keyboardType,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            label = { Text(label) },
+            placeholder = { if (placeholder.isNotEmpty()) Text(placeholder) },
+            visualTransformation = if (isSecret && !reveal) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (isSecret) KeyboardType.Password else keyboardType,
+            ),
+            trailingIcon = when {
+                isSecret -> {
+                    {
+                        IconButton(onClick = { reveal = !reveal }) {
+                            Icon(
+                                imageVector = if (reveal) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = null,
+                            )
+                        }
+                    }
+                }
+                onBrowse != null -> {
+                    {
+                        IconButton(onClick = onBrowse) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = stringRes(R.string.dictate__model_picker_title),
+                            )
+                        }
+                    }
+                }
+                else -> null
+            },
+        )
+        if (onBrowse != null) {
+            TextButton(
+                modifier = Modifier.align(Alignment.End),
+                onClick = onBrowse,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+                Text(stringRes(R.string.dictate__model_picker_browse))
+            }
+        }
+    }
+}
+
+/**
+ * Says so when the model in a field is one OpenAI is switching off. The request already goes out with the
+ * replacement (OpenAiModelRetirements), so the field would otherwise show a model that is not the one used.
+ */
+@Composable
+private fun RetiringModelNote(baseUrl: String, model: String) {
+    val retirement = OpenAiModelRetirements.find(baseUrl, model) ?: return
+    Text(
+        text = stringRes(
+            R.string.dictate__providers_model_retiring,
+            "model" to retirement.model,
+            "date" to retirement.switchesOff.toString(),
+            "replacement" to retirement.replacement,
         ),
-        trailingIcon = when {
-            isSecret -> {
-                {
-                    IconButton(onClick = { reveal = !reveal }) {
-                        Icon(
-                            imageVector = if (reveal) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = null,
-                        )
-                    }
-                }
-            }
-            onBrowse != null -> {
-                {
-                    IconButton(onClick = onBrowse) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = stringRes(R.string.dictate__model_picker_title),
-                        )
-                    }
-                }
-            }
-            else -> null
-        },
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 4.dp),
     )
 }

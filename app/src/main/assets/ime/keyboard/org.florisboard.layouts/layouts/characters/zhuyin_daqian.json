@@ -1,0 +1,50 @@
+[
+  [
+    { "code": 12549, "label": "ㄅ" },
+    { "code": 12553, "label": "ㄉ" },
+    { "code":   711, "label": "ˇ" },
+    { "code":   715, "label": "ˋ" },
+    { "code": 12563, "label": "ㄓ" },
+    { "code":   714, "label": "ˊ" },
+    { "code":   729, "label": "˙" },
+    { "code": 12570, "label": "ㄚ" },
+    { "code": 12574, "label": "ㄞ" },
+    { "code": 12578, "label": "ㄢ" }
+  ],
+  [
+    { "code": 12550, "label": "ㄆ" },
+    { "code": 12554, "label": "ㄊ" },
+    { "code": 12557, "label": "ㄍ" },
+    { "code": 12560, "label": "ㄐ" },
+    { "code": 12564, "label": "ㄔ" },
+    { "code": 12567, "label": "ㄗ" },
+    { "code": 12583, "label": "ㄧ" },
+    { "code": 12571, "label": "ㄛ" },
+    { "code": 12575, "label": "ㄟ" },
+    { "code": 12579, "label": "ㄣ" }
+  ],
+  [
+    { "code": 12551, "label": "ㄇ" },
+    { "code": 12555, "label": "ㄋ" },
+    { "code": 12558, "label": "ㄎ" },
+    { "code": 12561, "label": "ㄑ" },
+    { "code": 12565, "label": "ㄕ" },
+    { "code": 12568, "label": "ㄘ" },
+    { "code": 12584, "label": "ㄨ" },
+    { "code": 12572, "label": "ㄜ" },
+    { "code": 12576, "label": "ㄠ" },
+    { "code": 12580, "label": "ㄤ" }
+  ],
+  [
+    { "code": 12552, "label": "ㄈ" },
+    { "code": 12556, "label": "ㄌ" },
+    { "code": 12559, "label": "ㄏ" },
+    { "code": 12562, "label": "ㄒ" },
+    { "code": 12566, "label": "ㄖ" },
+    { "code": 12569, "label": "ㄙ" },
+    { "code": 12585, "label": "ㄩ" },
+    { "code": 12573, "label": "ㄝ" },
+    { "code": 12577, "label": "ㄡ" },
+    { "code": 12581, "label": "ㄥ" }
+  ]
+]

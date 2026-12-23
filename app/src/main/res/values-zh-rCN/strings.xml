@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="app_name">Dictate</string>
+    <string name="app_name">Trilingual Keyboard</string>
     <string name="key__phone_pause" comment="Label for the Pause key in the telephone keyboard layout">暂停</string>
     <string name="key__phone_wait" comment="Label for the Wait key in the telephone keyboard layout">等待</string>
     <string name="key_popup__threedots_alt" comment="Content description for the three-dots icon in a key popup">三点图标。如果可见，表明长按后可使用更多字符。</string>
@@ -620,18 +620,18 @@
     <string name="backup_and_restore__restore__success">成功还原备份！</string>
     <string name="backup_and_restore__restore__failure">还原数据失败：{error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Dictate 错误报告</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">很抱歉给您带来不便，但 Dictate 因意外错误而崩溃。</string>
-    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">如果您希望报告此错误，请先查看 GitHub 上的问题跟踪器（如果尚未报告您的崩溃）。\n如果没有，请复制生成的崩溃日志并打开一个新问题。使用“%s”模板，填写描述、重现崩溃的步骤，最后粘贴生成的崩溃日志。这有助于让 Dictate 对每个用户都更好、更稳定。谢谢！</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Trilingual Keyboard 错误报告</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">很抱歉给您带来不便，但 Trilingual Keyboard 因意外错误而崩溃。</string>
+    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">如果您希望报告此错误，请先查看 GitHub 上的问题跟踪器（如果尚未报告您的崩溃）。\n如果没有，请复制生成的崩溃日志并打开一个新问题。使用“%s”模板，填写描述、重现崩溃的步骤，最后粘贴生成的崩溃日志。这有助于让 Trilingual Keyboard 对每个用户都更好、更稳定。谢谢！</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">复制到系统剪贴板</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">已复制到系统剪贴板</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">无法复制到系统剪贴板：找不到剪贴板管理器实例</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">打开问题跟踪器（github.com）</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">关闭</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Dictate 错误报告</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate 已停止工作…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Trilingual Keyboard 错误报告</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard 已停止工作…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">点击查看错误详情</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Dictate 似乎反复停止工作…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Trilingual Keyboard 似乎反复停止工作…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">回退到上一个键盘以停止无限崩溃循环。点击查看错误详情</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">剪贴板</string>
@@ -1479,7 +1479,7 @@
     <string name="pref__suggestion__block_possibly_offensive__summary">在你输入时阻止建议可能令人反感的字词</string>
     <string name="quick_action__dictate_reinsert">历史</string>
     <string name="quick_action__dictate_reinsert__tooltip">打开你的听写历史</string>
-    <string name="dictate__providers_field_transcription_rewording_model">转录和改写模型</string>
+    <string name="dictate__providers_field_transcription_rewording_model">音频模型（单次调用）</string>
     <string name="dictate__providers_single_call_title">单次多模态调用</string>
     <string name="dictate__providers_single_call_summary">一个支持音频的模型在一次请求中完成转录和格式化。</string>
     <string name="dictate__providers_single_call_pick_audio">选择一个支持音频输入的模型（在模型列表中以 🎤 标记）。</string>

@@ -68,7 +68,8 @@ configure<ApplicationExtension> {
     }
 
     defaultConfig {
-        applicationId = "net.devemperor.dictate"
+        // The Kotlin namespace intentionally stays unchanged to keep upstream merges manageable.
+        applicationId = "app.trilingualkeyboard"
         minSdk = projectMinSdk.toInt()
         targetSdk = projectTargetSdk.toInt()
         versionCode = projectVersionCode.toInt()
@@ -107,32 +108,41 @@ configure<ApplicationExtension> {
         compose = true
     }
 
-    // Release signing. Credentials live in a local, untracked `keystore.properties` at the repo root
-    // (see keystore.properties.template) so the keystore/passwords never get committed. When the file
-    // is absent (e.g. on CI without secrets, or a contributor's machine) the release build simply has
-    // no signing config attached and falls back to an unsigned build, exactly as before.
-    //
-    // IMPORTANT: For uploads to Google Play this must be the *upload key* the existing
-    // net.devemperor.dictate listing expects (the old Java app's key) — a fresh key gets rejected.
+    // Release signing: either TRILINGUAL_KEYSTORE_* environment variables, or an untracked
+    // `keystore.properties` at the repo root (see keystore.properties.template).
     val keystorePropsFile = rootProject.file("keystore.properties")
     val keystoreProps = if (keystorePropsFile.exists()) {
         Properties().apply { keystorePropsFile.inputStream().use { load(it) } }
     } else {
         null
     }
+    val environmentKeystore = System.getenv("TRILINGUAL_KEYSTORE_FILE")?.takeIf(String::isNotBlank)
+    val environmentPassword = System.getenv("TRILINGUAL_KEYSTORE_PASSWORD")?.takeIf(String::isNotBlank)
+    val environmentAlias = System.getenv("TRILINGUAL_KEY_ALIAS")?.takeIf(String::isNotBlank)
+        ?: "trilingual-release"
+    val hasEnvironmentSigning = environmentKeystore != null && environmentPassword != null
+    val hasReleaseSigning = hasEnvironmentSigning || keystoreProps != null
     signingConfigs {
-        keystoreProps?.let { props ->
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = rootProject.file(props.getProperty("storeFile"))
-                storePassword = props.getProperty("storePassword")
-                keyAlias = props.getProperty("keyAlias")
-                keyPassword = props.getProperty("keyPassword")
+                if (hasEnvironmentSigning) {
+                    storeFile = file(environmentKeystore!!)
+                    storePassword = environmentPassword
+                    keyAlias = environmentAlias
+                    keyPassword = environmentPassword
+                } else {
+                    storeFile = rootProject.file(keystoreProps!!.getProperty("storeFile"))
+                    storePassword = keystoreProps.getProperty("storePassword")
+                    keyAlias = keystoreProps.getProperty("keyAlias")
+                    keyPassword = keystoreProps.getProperty("keyPassword")
+                }
             }
         }
     }
 
     buildTypes {
         named("debug") {
+            // Installs beside a release build.
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug+${getGitCommitHash(short = true).get()}"
 
@@ -152,7 +162,7 @@ configure<ApplicationExtension> {
         named("release") {
             versionNameSuffix = projectVersionNameSuffix
 
-            if (keystoreProps != null) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
 
@@ -182,6 +192,10 @@ configure<ApplicationExtension> {
         }
         unitTests.all {
             it.useJUnitPlatform()
+            // The parameterized IME window/property suites exercise thousands of geometry cases and
+            // can exhaust Gradle's small default test-worker heap when run together. This affects only
+            // local/CI unit tests, never the Android app's runtime memory budget.
+            it.maxHeapSize = "1536m"
         }
     }
 }

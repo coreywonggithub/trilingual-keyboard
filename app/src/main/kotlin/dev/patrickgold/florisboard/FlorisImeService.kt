@@ -44,6 +44,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.diagnostics.FlightLog
 import dev.patrickgold.florisboard.ime.ImeUiMode
 import dev.patrickgold.florisboard.ime.editor.EditorRange
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
@@ -249,6 +250,8 @@ class FlorisImeService : LifecycleInputMethodService() {
     override fun onCreate() {
         super.onCreate()
         FlorisImeServiceReference = WeakReference(this)
+        prefs.keyboard.diagnosticLog.asFlow().collectIn(lifecycleScope) { FlightLog.enabled = it }
+        FlightLog.init(this)
         systemLocalesFlow.value = resources.configuration.locales
 
         WindowCompat.setDecorFitsSystemWindows(window.window!!, false)
@@ -347,6 +350,7 @@ class FlorisImeService : LifecycleInputMethodService() {
             // A new editor field invalidates any in-progress emoji search (issue #110); drop it so we
             // don't reappear on an unrelated field. imeUiMode is reset to TEXT just below anyway.
             keyboardManager.closeEmojiSearch(returnToMedia = false)
+            keyboardManager.closeGifSearch(returnToPanel = false)
             if (activeState.imeUiMode != ImeUiMode.CLIPBOARD || prefs.clipboard.historyHideOnNextTextField.get()) {
                 activeState.imeUiMode = ImeUiMode.TEXT
             }
@@ -392,12 +396,8 @@ class FlorisImeService : LifecycleInputMethodService() {
             dev.patrickgold.florisboard.dictate.DictateController.onMicClick(this)
         }
 
-        // "Dictate was updated" nudge (roadmap 11.9): shown in the Smartbar after an app update so users
-        // who rarely open the settings still discover the changelog. Checked first so it takes priority
-        // over the rate/donate nudge; both no-op unless idle, so neither interrupts a recording above.
-        dev.patrickgold.florisboard.dictate.DictateController.maybePromptChangelog(this)
-        // Floating-button spotlight: one-time nudge for users who have not enabled it yet. After the
-        // changelog nudge so it does not compete on the same update; all no-op unless idle.
+        // Floating-button spotlight: one-time nudge for users who have not enabled it yet. No-op unless
+        // idle, so it never interrupts a recording above.
         dev.patrickgold.florisboard.dictate.DictateController.maybePromptFloatingButton(this)
         // Rate/donate nudge (roadmap 9.7/9.8): shown in the Smartbar once enough audio was dictated.
         // Guarded internally to no-op unless idle, so it never interrupts a recording started above.
@@ -446,6 +446,7 @@ class FlorisImeService : LifecycleInputMethodService() {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        FlightLog.note("shown", "widthDp" to resources.configuration.screenWidthDp)
         if (windowController.onWindowShown()) {
             flogInfo(LogTopic.IMS_EVENTS)
             inputFeedbackController.updateSystemPrefsState()
@@ -460,6 +461,7 @@ class FlorisImeService : LifecycleInputMethodService() {
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        FlightLog.note("hidden")
         // Collapsing the keyboard during a recording finalizes and keeps the audio so far (instead of
         // discarding it): the next keyboard open then offers to send the interrupted recording. Outside
         // an active recording this is the normal teardown.
@@ -467,6 +469,7 @@ class FlorisImeService : LifecycleInputMethodService() {
         if (windowController.onWindowHidden()) {
             flogInfo(LogTopic.IMS_EVENTS)
             activeState.batchEdit {
+                keyboardManager.closeGifSearch(returnToPanel = false)
                 activeState.imeUiMode = ImeUiMode.TEXT
                 activeState.isActionsOverflowVisible = false
                 activeState.isActionsEditorVisible = false

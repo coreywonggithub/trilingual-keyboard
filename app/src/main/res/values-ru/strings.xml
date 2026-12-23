@@ -615,18 +615,18 @@
     <string name="backup_and_restore__restore__success">Данные восстановлены!</string>
     <string name="backup_and_restore__restore__failure">Невозможно восстановить данные: {error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Сообщение об ошибке Dictate</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Извините за неудобства, но в Dictate произошёл сбой из-за непредвиденной ошибки.</string>
-    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Если хотите сообщить об этой ошибке, сначала проверьте трекер проблем на GitHub, не сообщалось ли уже о вашем сбое.\nЕсли нет, скопируйте сгенерированный журнал ошибки и откройте новую проблему. Используйте шаблон \"%s\" и заполните описание, шаги для воспроизведения ошибки и вставьте сгенерированный журнал в конце. Это поможет сделать Dictate лучше и стабильнее для всех. Спасибо!</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Сообщение об ошибке Trilingual Keyboard</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Извините за неудобства, но в Trilingual Keyboard произошёл сбой из-за непредвиденной ошибки.</string>
+    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Если хотите сообщить об этой ошибке, сначала проверьте трекер проблем на GitHub, не сообщалось ли уже о вашем сбое.\nЕсли нет, скопируйте сгенерированный журнал ошибки и откройте новую проблему. Используйте шаблон \"%s\" и заполните описание, шаги для воспроизведения ошибки и вставьте сгенерированный журнал в конце. Это поможет сделать Trilingual Keyboard лучше и стабильнее для всех. Спасибо!</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">Копировать в системный буфер обмена</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">Скопировано в системный буфер обмена</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">Невозможно скопировать в системный буфер обмена: компонент менеджера буфера обмена не найден</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Открыть трекер проблем (GitHub)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Закрыть</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Отчёты об ошибках Dictate</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate перестал работать…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Отчёты об ошибках Trilingual Keyboard</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard перестал работать…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Нажмите для подробностей</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Кажется, Dictate постоянно перестаёт работать…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Кажется, Trilingual Keyboard постоянно перестаёт работать…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Возвращение к предыдущей клавиатуре, чтобы остановить бесконечный цикл сбоя. Нажмите, чтобы просмотреть детали об ошибке.</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">Буфер обмена</string>

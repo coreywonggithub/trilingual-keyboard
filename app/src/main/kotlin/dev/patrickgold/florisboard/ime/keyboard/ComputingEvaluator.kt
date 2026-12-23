@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.FontDownload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -43,6 +42,7 @@ import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.VerticalSplit
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.History
@@ -58,7 +58,10 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.R
+import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.ime.core.ChineseQuotes
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.ime.core.Subtype
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
 import dev.patrickgold.florisboard.ime.editor.ImeOptions
@@ -68,6 +71,7 @@ import dev.patrickgold.florisboard.ime.text.key.KeyType
 import dev.patrickgold.florisboard.ime.window.ImeWindowMode
 import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.lib.compose.vectorResource
+import dev.patrickgold.florisboard.ime.smartbar.ToolIcons
 import org.florisboard.lib.compose.icons.ForwardDelete
 
 interface ComputingEvaluator {
@@ -143,12 +147,24 @@ private fun computeLanguageDisplayName(locale: FlorisLocale, displayLanguageName
     return displayName
 }
 
+/**
+ * Under 國/粵/注 with corner quotes on, a quote key reads 「」 (or 「 / 」), because that is what it types
+ * (ChineseQuotes, KeyboardManager). Every other key, and every key under EN, keeps [label]. Used for key
+ * labels, popup keys and the small symbol hint on the letter keys alike.
+ */
+fun ComputingEvaluator.chineseQuoteLabel(data: KeyData, label: String?): String? {
+    val quoteLabel = ChineseQuotes.keyLabel(data.code) ?: return label
+    if (InputProfile.from(subtype)?.usesChineseConversion != true) return label
+    val prefs by FlorisPreferenceStore
+    return if (prefs.localization.chineseCornerQuotes.get()) quoteLabel else label
+}
+
 fun ComputingEvaluator.computeLabel(data: KeyData): String? {
     val evaluator = this
     return if (data.type == KeyType.CHARACTER && data.code != KeyCode.SPACE && data.code != KeyCode.CJK_SPACE
         && data.code != KeyCode.HALF_SPACE && data.code != KeyCode.KESHIDA || data.type == KeyType.NUMERIC
     ) {
-        data.asString(isForDisplay = true)
+        chineseQuoteLabel(data, data.asString(isForDisplay = true))
     } else {
         when (data.code) {
             KeyCode.PHONE_PAUSE -> evaluator.context()?.getString(R.string.key__phone_pause)
@@ -156,7 +172,11 @@ fun ComputingEvaluator.computeLabel(data: KeyData): String? {
             KeyCode.SPACE, KeyCode.CJK_SPACE -> {
                 when (evaluator.keyboard.mode) {
                     KeyboardMode.CHARACTERS -> evaluator.subtype.primaryLocale.let { locale ->
-                        computeLanguageDisplayName(locale, evaluator.displayLanguageNamesIn())
+                        if (InputProfile.from(evaluator.subtype) == InputProfile.ZHUYIN) {
+                            "注音"
+                        } else {
+                            computeLanguageDisplayName(locale, evaluator.displayLanguageNamesIn())
+                        }
                     }
                     else -> null
                 }
@@ -239,6 +259,9 @@ fun ComputingEvaluator.computeImageVector(data: KeyData): ImageVector? {
         KeyCode.TOGGLE_RESIZE_MODE -> {
             context()?.vectorResource(id = R.drawable.ic_resize)
         }
+        KeyCode.TOGGLE_SPLIT_LAYOUT -> {
+            Icons.Default.VerticalSplit
+        }
         KeyCode.IME_HIDE_UI -> {
             Icons.Default.KeyboardHide
         }
@@ -255,7 +278,7 @@ fun ComputingEvaluator.computeImageVector(data: KeyData): ImageVector? {
                 Icons.AutoMirrored.Filled.KeyboardReturn
             } else {
                 when (imeOptions.action) {
-                    ImeOptions.Action.DONE -> Icons.Default.Done
+                    ImeOptions.Action.DONE -> ToolIcons.Up
                     ImeOptions.Action.GO -> Icons.AutoMirrored.Filled.ArrowRightAlt
                     ImeOptions.Action.NEXT -> Icons.AutoMirrored.Filled.ArrowRightAlt
                     ImeOptions.Action.NONE -> Icons.AutoMirrored.Filled.KeyboardReturn

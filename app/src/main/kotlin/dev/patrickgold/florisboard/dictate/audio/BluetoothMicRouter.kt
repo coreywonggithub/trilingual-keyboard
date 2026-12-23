@@ -43,6 +43,9 @@ class BluetoothMicRouter(context: Context) {
 
     private var activated = false
 
+    /** Whether recording goes through a headset right now. */
+    val isActive: Boolean get() = activated
+
     /** Whether a Bluetooth SCO input device is currently present and usable. */
     fun isAvailable(): Boolean {
         if (!am.isBluetoothScoAvailableOffCall) return false

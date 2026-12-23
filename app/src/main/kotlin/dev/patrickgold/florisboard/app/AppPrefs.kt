@@ -24,6 +24,7 @@ import dev.patrickgold.florisboard.app.settings.theme.DisplayKbdAfterDialogs
 import dev.patrickgold.florisboard.app.settings.theme.SnyggLevel
 import dev.patrickgold.florisboard.app.setup.NotificationPermissionState
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonDesign
+import dev.patrickgold.florisboard.dictate.DictateLanguages
 import dev.patrickgold.florisboard.dictate.DictateLongformMode
 import dev.patrickgold.florisboard.dictate.audio.DictateAudioSource
 import dev.patrickgold.florisboard.dictate.DictateFloatingButtonSize
@@ -57,11 +58,13 @@ import dev.patrickgold.florisboard.ime.smartbar.SmartbarLayout
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionJsonConfig
+import dev.patrickgold.florisboard.diagnostics.FlightLog
 import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
 import dev.patrickgold.florisboard.ime.text.key.KeyCode
 import dev.patrickgold.florisboard.ime.text.key.KeyHintConfiguration
 import dev.patrickgold.florisboard.ime.text.key.KeyHintMode
 import dev.patrickgold.florisboard.ime.text.key.UtilityKeyAction
+import dev.patrickgold.florisboard.ime.text.keyboard.SplitKeyboardGeometry
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 import dev.patrickgold.florisboard.ime.theme.ThemeMode
 import dev.patrickgold.florisboard.ime.theme.extCoreTheme
@@ -79,7 +82,10 @@ import dev.patrickgold.jetpref.material.ui.ColorRepresentation
 import kotlinx.serialization.json.Json
 import org.florisboard.lib.android.isOrientationPortrait
 
-val FlorisPreferenceStore = jetprefDataStoreOf(FlorisPreferenceModel::class)
+val FlorisPreferenceStore = jetprefDataStoreOf(FlorisPreferenceModel::class).also { store ->
+    val model by store
+    if (!model.shieldSaves()) FlightLog.note("settings-not-shielded")
+}
 
 @Preferences
 abstract class FlorisPreferenceModel : PreferenceModel() {
@@ -612,16 +618,17 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             default = "",
         )
         // Comma-separated dictation language codes the user cycles through on the recording bar
-        // (see DictateLanguages; "detect" = auto-detect). Default mirrors the legacy app.
+        // (see DictateLanguages; "detect" = genuine multilingual auto-detection). The final local
+        // script guard independently keeps any Chinese output Traditional.
         val inputLanguages = string(
             key = "dictate__input_languages",
-            default = "detect,en",
+            default = "detect,zh-TW,yue-HK,en,fr,ja,de,es",
         )
         // The currently active dictation language code; persists across sessions and is switched
         // from the recording bar's language chip.
         val activeInputLanguage = string(
             key = "dictate__active_input_language",
-            default = "detect",
+            default = DictateLanguages.DETECT,
         )
         // Guard so the one-time seeding of the device/system dictation language (added on top of the
         // default detect,en) runs only once on a fresh install. See
@@ -642,6 +649,16 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             default = false,
         )
         // Same one-time injection for the AI prompt-panel Smartbar action (DICTATE_PROMPTS).
+        // One-time: bind spacebar long-press to the profile switch for installs that predate the default.
+        val spaceLongPressSwitchMigrated = boolean(
+            key = "dictate__space_long_press_switch_migrated",
+            default = false,
+        )
+        // One-time: take the incognito toggle off the Smartbar and clear it if a stray tap left it on.
+        val incognitoQuickActionRetired = boolean(
+            key = "dictate__incognito_quick_action_retired",
+            default = false,
+        )
         val promptsActionMigrated = boolean(
             key = "dictate__prompts_action_migrated",
             default = false,
@@ -698,11 +715,18 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             default = DictatePromptsLayout.ROW,
         )
         // Classic keyboard-less "legacy" dictation layout (issue #125): OFF = modern keyboard (default);
-        // LOCKED = only the legacy record-first UI; SWIPE = legacy UI as home, horizontal swipe flips to
-        // the modern typing keyboard and back. See DictateLegacyLayout / LegacyDictateLayout.
+        // LOCKED = only the legacy record-first UI; SWIPE = the legacy UI and the modern typing keyboard,
+        // a horizontal swipe flips between them (legacySwipeOpensOnKeyboard picks which one opens first).
+        // See DictateLegacyLayout / LegacyDictateLayout.
         val legacyLayout = enum(
             key = "dictate__legacy_layout",
             default = DictateLegacyLayout.OFF,
+        )
+        // SWIPE mode only: the page the keyboard opens on, and returns to from a panel. True = the typing
+        // keyboard, a sideways swipe reaches the recorder; false = the recorder first, as before v176.
+        val legacySwipeOpensOnKeyboard = boolean(
+            key = "dictate__legacy_swipe_opens_on_keyboard",
+            default = true,
         )
         // Configurable legacy action row (#183/#194): comma-separated LegacyEditAction names, arranged by
         // the user via drag-and-drop. Default reproduces the original fixed row.
@@ -919,7 +943,12 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         )
         val spaceBarLongPress = enum(
             key = "gestures__space_bar_long_press",
-            default = SwipeAction.SHOW_INPUT_METHOD_PICKER,
+            // The profile buttons live in the upper toolbar — but the toolbar is replaced by the candidate
+            // row while text is composing, which is exactly when a mid-sentence language switch is wanted.
+            // Reaching the buttons meant deleting the composing text first, and backspace acceleration
+            // then ate work that had already been typed. Long-press cycles the profile without touching
+            // the text; the spacebar keeps swipe for cursor scrubbing, which is a different gesture.
+            default = SwipeAction.SWITCH_TO_NEXT_SUBTYPE,
         )
         val deleteKeySwipeLeft = enum(
             key = "gestures__delete_key_swipe_left",
@@ -1067,6 +1096,50 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "internal__settings_search_history",
             default = "",
         )
+        val trilingualCompactDefaultsMigrated = boolean(
+            key = "internal__trilingual_compact_defaults_migrated",
+            default = false,
+        )
+        val trilingualAbsoluteDarkMigrated = boolean(
+            key = "internal__trilingual_absolute_dark_migrated",
+            default = false,
+        )
+        val trilingualMaterialYouThemeMigrated = boolean(
+            key = "internal__trilingual_material_you_theme_migrated",
+            default = false,
+        )
+        val trilingualHapticsMigrated = boolean(
+            key = "internal__trilingual_haptics_migrated",
+            default = false,
+        )
+        val trilingualProviderPairingMigrated = boolean(
+            key = "internal__trilingual_provider_pairing_migrated",
+            default = false,
+        )
+        val trilingualPinyinProviderMigrated = boolean(
+            key = "internal__trilingual_pinyin_provider_migrated",
+            default = false,
+        )
+        val trilingualTraditionalDictationDefaultMigrated = boolean(
+            key = "internal__trilingual_traditional_dictation_default_migrated",
+            default = false,
+        )
+        val trilingualSpacebarCursorMigrated = boolean(
+            key = "internal__trilingual_spacebar_cursor_migrated",
+            default = false,
+        )
+        val trilingualTrueAutoDetectMigrated = boolean(
+            key = "internal__trilingual_true_auto_detect_migrated",
+            default = false,
+        )
+        val trilingualAllLanguagesAgainMigrated = boolean(
+            key = "internal__trilingual_all_languages_again_migrated",
+            default = false,
+        )
+        val trilingualSpokenLanguagesMigrated = boolean(
+            key = "internal__trilingual_spoken_languages_migrated",
+            default = false,
+        )
         val versionOnInstall = string(
             key = "internal__version_on_install",
             default = VersionName.DEFAULT_RAW,
@@ -1122,11 +1195,69 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         )
         val utilityKeyAction = enum(
             key = "keyboard__utility_key_action",
-            default = UtilityKeyAction.DYNAMIC_SWITCH_LANGUAGE_EMOJIS,
+            // Always the emoji key. Was DYNAMIC_SWITCH_LANGUAGE_EMOJIS, which showed the
+            // language globe because the trilingual setup has multiple subtypes — but EN/國/粵 switching
+            // already lives in the Smartbar, so the bottom-left slot is better spent on emoji access.
+            default = UtilityKeyAction.SWITCH_TO_EMOJIS,
         )
         val spaceBarMode = enum(
             key = "keyboard__space_bar_display_mode",
             default = SpaceBarMode.CURRENT_LANGUAGE,
+        )
+        // Treat TYPE_NULL editors (some apps' search boxes, e.g. Shopee) as normal text fields so pinyin can
+        // compose and offer Chinese there, instead of only passing raw Latin through. Matches Gboard; can be
+        // turned off if an app that relies on raw key events misbehaves.
+        val composeInNullFields = boolean(
+            key = "keyboard__compose_in_null_fields",
+            default = true,
+        )
+        // Phase 3 adaptive touch model: nudge borderline taps toward the likelier next key using a dictionary
+        // language model (Gboard/Apple-style dynamic target resizing). Only affects near-boundary taps.
+        val adaptiveTouchModel = boolean(
+            key = "keyboard__adaptive_touch_model",
+            default = true,
+        )
+        // Lets the LEARNED per-key confusion bias influence tap resolution. Off by default, see PersonalTouchModel.
+        val personalTouchBias = boolean(
+            key = "keyboard__personal_touch_bias",
+            default = false,
+        )
+        // Gboard-style split keyboard on wide screens (a foldable's inner screen, a tablet). Only applies
+        // when the docked keyboard is at least 600 dp wide and not in phone landscape, so phones and the
+        // cover screen never split whatever this says. See SplitKeyboardGeometry.
+        val splitLayout = boolean(
+            key = "keyboard__split_layout",
+            default = true,
+        )
+        // Width of the middle gap, as a percentage of the keyboard width.
+        val splitLayoutGap = int(
+            key = "keyboard__split_layout_gap",
+            default = SplitKeyboardGeometry.DEFAULT_GAP_PERCENT,
+        )
+        // Extra space between the keys of a split keyboard, as a percentage of a key, taken from the middle
+        // gap so the letters keep their size: fewer mis-presses on an open foldable.
+        val splitLayoutKeySpread = int(
+            key = "keyboard__split_layout_key_spread",
+            default = SplitKeyboardGeometry.DEFAULT_KEY_SPREAD_PERCENT,
+        )
+        // Gboard's duplicated keys: a copy of t, g and v (the inner-edge letters of the left half) at the
+        // start of the right half. Off by default: in practice they caused
+        // mistypes.
+        val splitLayoutDuplicateKeys = boolean(
+            key = "keyboard__split_layout_duplicate_keys",
+            default = false,
+        )
+        // Persistent typing-telemetry logger (slice 1 of the self-tuning touch pipeline): writes an edit-timeline
+        // JSONL to the app's files dir for offline mining + counterfactual replay. Hard-disabled in password /
+        // incognito / no-personalized-learning fields regardless of this flag. Off unless somebody turns it on.
+        val typingTelemetry = boolean(
+            key = "keyboard__typing_telemetry",
+            default = false,
+        )
+        // What dictation and its animations did, for finding things that never stop: see FlightLog. No text in it.
+        val diagnosticLog = boolean(
+            key = "keyboard__diagnostic_log",
+            default = false,
         )
         val capitalizationBehavior = enum(
             key = "keyboard__capitalization_behavior",
@@ -1190,6 +1321,22 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
 
     val localization = Localization()
     inner class Localization {
+        val enabledInputProfiles = string(
+            key = "localization__enabled_input_profiles",
+            default = "ENGLISH,MANDARIN,CANTONESE",
+        )
+        // A double quote typed under 國/粵/注, or dictated around Chinese, becomes 「 or 」 (ChineseQuotes).
+        val chineseCornerQuotes = boolean(
+            key = "localization__chinese_corner_quotes",
+            default = true,
+        )
+        // User-added English/Latin words (Custom Words screen): newline-separated. Protected from autocorrect
+        // (treated as known) and offered as candidates. Chinese custom words go to the pinyin personal-phrase
+        // store instead (they need a reading), so they are NOT kept here.
+        val customEnglishWords = string(
+            key = "localization__custom_english_words",
+            default = "",
+        )
         val displayLanguageNamesIn = enum(
             key = "localization__display_language_names_in",
             default = DisplayLanguageNamesIn.SYSTEM_LOCALE,
@@ -1241,6 +1388,11 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
     inner class Smartbar {
         val enabled = boolean(
             key = "smartbar__enabled",
+            default = true,
+        )
+        // Two bars (v186): the tools and the living light on top, the suggestions alone right above the keys.
+        val twoBars = boolean(
+            key = "smartbar__two_bars",
             default = true,
         )
         val layout = enum(
@@ -1312,6 +1464,15 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "suggestion__auto_correct",
             default = true,
         )
+        // The "'b' mis-hit for space" word-split. Off by default since v168: across 42 days and 1,024 `b`
+        // taps, the error it corrects (b typed, deleted, replaced by a space) occurred zero times, while it
+        // committed 19 pieces of gibberish into messages — `cap a i ki ties`, `eh und`, `pro a i ki ty` —
+        // every one of them wrong. It also took the auto-commit slot from the real correction sitting
+        // beside it (`behind`, `capabilities`). Kept as a pref so it can return if the premise does.
+        val spaceSplit = boolean(
+            key = "suggestion__space_split",
+            default = false,
+        )
         // Multilingual typing (issue #190): accept words from every configured keyboard language, not just
         // the active one, so a bilingual's second-language words aren't flagged as typos or autocorrected
         // away. Opt-in; leaves single-language behavior unchanged when off.
@@ -1354,6 +1515,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "theme__accent_color",
             default = Color(0xFF30B7E6), // Dictate light blue
             serializer = ColorPreferenceSerializer,
+        )
+        val colorByLanguage = boolean(
+            key = "theme__color_by_language",
+            default = true,
         )
         val sunriseTime = localTime(
             key = "theme__sunrise_time",

@@ -611,18 +611,18 @@
     <string name="backup_and_restore__restore__success">¡Datos restaurados exitosamente!</string>
     <string name="backup_and_restore__restore__failure">Error al restaurar datos: {error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Informe de errores de Dictate</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Lamentamos los inconvenientes, pero Dictate se ha cerrado inesperadamente por un error.</string>
-    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Si deseas reportar este fallo, primero comprueba si ya ha sido reportado en el Issue Tracker en GitHub.\nSi no, copie el log del error generado y abre un Issue. Usa la plantilla \"%s\" y rellenala con tu descripción, los pasos para reproducirlo, y pega el log generado al final. Esto ayudará a mejorar Dictate y hacerlo más estable para todo el mundo. ¡Gracias!</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Informe de errores de Trilingual Keyboard</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Lamentamos los inconvenientes, pero Trilingual Keyboard se ha cerrado inesperadamente por un error.</string>
+    <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Si deseas reportar este fallo, primero comprueba si ya ha sido reportado en el Issue Tracker en GitHub.\nSi no, copie el log del error generado y abre un Issue. Usa la plantilla \"%s\" y rellenala con tu descripción, los pasos para reproducirlo, y pega el log generado al final. Esto ayudará a mejorar Trilingual Keyboard y hacerlo más estable para todo el mundo. ¡Gracias!</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">Copiar al portapapeles del sistema</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">Copiado al portapapeles del sistema</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">No se puede copiar al portapapeles del sistema: Instancia del administrador de portapapeles no encontrada</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Abrir issue tracker (github.com)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Cerrar</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Informes de errores de Dictate</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate ha dejado de funcionar…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Informes de errores de Trilingual Keyboard</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard ha dejado de funcionar…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Toca para ver detalles</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Parece que Dictate ha dejado de funcionar repetidamente…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Parece que Trilingual Keyboard ha dejado de funcionar repetidamente…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Volviendo al teclado anterior para detener el bucle de cierre infinito. Toque para ver los detalles del error</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">Portapapeles</string>

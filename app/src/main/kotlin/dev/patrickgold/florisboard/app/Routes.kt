@@ -85,6 +85,8 @@ import dev.patrickgold.florisboard.app.settings.keyboard.KeyboardScreen
 import dev.patrickgold.florisboard.app.settings.localization.LanguagePackManagerScreen
 import dev.patrickgold.florisboard.app.settings.localization.LanguagePackManagerScreenAction
 import dev.patrickgold.florisboard.app.settings.localization.LocalizationScreen
+import dev.patrickgold.florisboard.app.settings.localization.TypingModesScreen
+import dev.patrickgold.florisboard.app.settings.localization.CustomWordsScreen
 import dev.patrickgold.florisboard.app.settings.localization.SelectLocaleScreen
 import dev.patrickgold.florisboard.app.settings.localization.SubtypeEditorScreen
 import dev.patrickgold.florisboard.app.settings.media.MediaScreen
@@ -197,6 +199,14 @@ object Routes {
         @Serializable
         @Deeplink("settings/localization")
         object Localization
+
+        @Serializable
+        @Deeplink("settings/typing-modes")
+        object TypingModes
+
+        @Serializable
+        @Deeplink("settings/custom-words")
+        object CustomWords
 
         @Serializable
         @Deeplink("settings/localization/select-locale")
@@ -389,6 +399,8 @@ object Routes {
             composableWithDeepLink(Settings.DictatePromptLibrary::class) { DictatePromptLibraryScreen() }
 
             composableWithDeepLink(Settings.Localization::class) { LocalizationScreen() }
+            composableWithDeepLink(Settings.TypingModes::class) { TypingModesScreen() }
+            composableWithDeepLink(Settings.CustomWords::class) { CustomWordsScreen() }
             composableWithDeepLink(Settings.SelectLocale::class) { SelectLocaleScreen() }
             composableWithDeepLink(Settings.LanguagePackManager::class) { navBackStack ->
                 val payload = navBackStack.toRoute<Settings.LanguagePackManager>()

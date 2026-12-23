@@ -18,6 +18,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Credentials
@@ -73,13 +76,22 @@ class OpenAiCompatibleClient(
     }
 
     override suspend fun complete(request: ChatRequest): ChatResult {
+        // A model OpenAI is switching off goes out as its replacement, with the reasoning effort that
+        // replacement was measured at (OpenAiModelRetirements). No-op for every other endpoint.
+        val model = OpenAiModelRetirements.resolve(config.normalizedBaseUrl, request.model)
+        val routed = request.copy(
+            model = model,
+            reasoningEffort = OpenAiModelRetirements.reasoningEffort(
+                config.normalizedBaseUrl, model, request.reasoningEffort,
+            ),
+        )
         // Skip reasoning_effort up-front for endpoint+model pairs already known to reject it, so we don't
         // waste a doubled request on every rewording (#184/#186).
-        val key = "${config.normalizedBaseUrl}|${request.model}"
-        val effective = if (request.reasoningEffort != null && key in reasoningEffortUnsupported) {
-            request.copy(reasoningEffort = null)
+        val key = "${config.normalizedBaseUrl}|${routed.model}"
+        val effective = if (routed.reasoningEffort != null && key in reasoningEffortUnsupported) {
+            routed.copy(reasoningEffort = null)
         } else {
-            request
+            routed
         }
         return try {
             completeOnce(effective)
@@ -138,6 +150,36 @@ class OpenAiCompatibleClient(
      * the right wire format for the configured provider (see [TranscriptionApi]).
      */
     suspend fun transcribe(
+        transcription: TranscriptionRequest,
+        onRetry: (attempt: Int) -> Unit,
+    ): TranscriptionResult {
+        // A transcription model OpenAI is switching off goes out as gpt-transcribe (OpenAiModelRetirements).
+        val request = transcription.copy(
+            model = OpenAiModelRetirements.resolve(config.normalizedBaseUrl, transcription.model),
+        )
+        return try {
+            transcribeDispatch(request, onRetry)
+        } catch (e: DictateApiException) {
+            // The language field is only a recognition HINT (the written script is normalised downstream),
+            // but some STT providers reject an unsupported hint with HTTP 400/422 — notably OpenRouter's
+            // Qwen3-ASR on the Chinese profiles' codes (e.g. "yue" for Cantonese). Rather than fail the whole
+            // dictation, drop the hint and retry once with auto-detection. Region/script subtags like
+            // "zh-TW"/"yue-HK" are already reduced to a bare subtag before they ever reach the wire (see
+            // [recognitionLanguageCode]); this covers the remaining case where even the bare code is unknown.
+            if (hasLanguageHint(request) && e.httpStatus in LANGUAGE_RETRY_STATUSES) {
+                transcribeDispatch(request.copy(language = null, expectedLanguages = emptyList()), onRetry)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    /** Whether the request says anything about the language that a provider could refuse. */
+    private fun hasLanguageHint(request: TranscriptionRequest): Boolean =
+        !request.language.isNullOrBlank() && request.language != "detect" ||
+            request.expectedLanguages.isNotEmpty() && takesLanguageList(request.model)
+
+    private suspend fun transcribeDispatch(
         request: TranscriptionRequest,
         onRetry: (attempt: Int) -> Unit,
     ): TranscriptionResult = when {
@@ -172,16 +214,18 @@ class OpenAiCompatibleClient(
         onRetry: (attempt: Int) -> Unit,
     ): TranscriptionResult {
         val httpRequest = buildMultipartTranscriptionRequest(request)
-        val body = executeForBody(httpRequest, onRetry = onRetry)
+        // A refused language is refused every time: go on without it at once ([transcribe]) instead of uploading
+        // the same recording three more times first, with the pauses in between.
+        val body = executeForBody(
+            httpRequest, onRetry = onRetry,
+            giveUpOn = if (hasLanguageHint(request)) LANGUAGE_RETRY_STATUSES else emptySet(),
+        )
         val response = json.decodeFromString(TranscriptionResponseDto.serializer(), body)
         return TranscriptionResult(response.text.trim())
     }
 
     /** Builds the standard streaming multipart request shared by OpenAI-style STT endpoints. */
-    private fun buildMultipartTranscriptionRequest(
-        request: TranscriptionRequest,
-        temperature: Double? = null,
-    ): Request {
+    private fun buildMultipartTranscriptionRequest(request: TranscriptionRequest): Request {
         val fileBody = request.audioFile.asRequestBody(guessAudioMediaType(request.audioFile))
         val multipart = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
@@ -189,10 +233,16 @@ class OpenAiCompatibleClient(
             .addFormDataPart("model", request.model)
             .addFormDataPart("response_format", "json")
             .apply {
-                val lang = request.language
-                if (!lang.isNullOrEmpty() && lang != "detect") addFormDataPart("language", lang)
+                val chosen = recognitionLanguageCode(request.language)
+                if (takesLanguageList(request.model)) {
+                    // gpt-transcribe reads `languages[]`, once per language, and must not get `language` as well
+                    // (OpenAI's speech-to-text guide). A chosen language stays the only one.
+                    openAiLanguageList(if (chosen != null) listOf(request.language!!) else request.expectedLanguages)
+                        .forEach { addFormDataPart("languages[]", it) }
+                } else {
+                    chosen?.let { addFormDataPart("language", it) }
+                }
                 if (!request.prompt.isNullOrEmpty()) addFormDataPart("prompt", request.prompt)
-                if (temperature != null) addFormDataPart("temperature", temperature.toString())
             }
             .build()
         return Request.Builder()
@@ -214,10 +264,11 @@ class OpenAiCompatibleClient(
     ): TranscriptionResult {
         val label = "OpenRouter STT model=${sanitizeForLog(request.model)} " +
             "audioBytes=${request.audioFile.length()} wire=multipart"
-        val httpRequest = buildMultipartTranscriptionRequest(
-            request,
-            temperature = OPENROUTER_TRANSCRIPTION_TEMPERATURE,
-        )
+        // NOTE: do NOT send a `temperature` form field here. OpenRouter's speech-to-text endpoint fronts
+        // dedicated STT models (Qwen3-ASR, Whisper, MAI-Transcribe, …) that reject an unexpected
+        // `temperature` parameter with HTTP 400 "Provider returned error" — this affected EVERY language,
+        // not just Chinese (regression from the "make OpenRouter transcription deterministic" experiment).
+        val httpRequest = buildMultipartTranscriptionRequest(request)
             .newBuilder()
             .tag(HttpCallDiagnostics::class.java, HttpCallDiagnostics(label))
             .build()
@@ -251,8 +302,7 @@ class OpenAiCompatibleClient(
         val dto = TranscriptionJsonRequestDto(
             model = request.model,
             inputAudio = InputAudioDto(data = base64, format = guessAudioFormat(request.audioFile)),
-            language = request.language?.takeIf { it.isNotEmpty() && it != "detect" },
-            temperature = OPENROUTER_TRANSCRIPTION_TEMPERATURE,
+            language = recognitionLanguageCode(request.language),
         )
         val payload = json.encodeToString(TranscriptionJsonRequestDto.serializer(), dto)
         val fallbackLabel = "OpenRouter STT model=${sanitizeForLog(request.model)} " +
@@ -284,6 +334,14 @@ class OpenAiCompatibleClient(
         request: TranscriptionRequest,
         onRetry: (attempt: Int) -> Unit,
     ): TranscriptionResult {
+        if (isDedicatedTranscriptionModel(request.model)) {
+            throw DictateApiException(
+                DictateApiException.Kind.FORMAT_NOT_SUPPORTED,
+                "'${request.model}' is a dedicated speech-to-text model, not an audio chat model. " +
+                    "Turn off Single-call multimodal for this model, or select an audio chat model " +
+                    "such as gpt-audio-1.5.",
+            )
+        }
         val base64 = withContext(Dispatchers.IO) {
             base64EncodeFile(request.audioFile)
         }
@@ -300,10 +358,17 @@ class OpenAiCompatibleClient(
             }
             request.language?.takeIf { it.isNotEmpty() && it != "detect" }
                 ?.let { append("\n\nThe language spoken in the audio is '$it'.") }
-            append("\n\nReturn ONLY the final resulting text after applying the instructions — no preamble, no quotes, no explanations, no notes.")
+            append(
+                "\n\nReturn ONLY the final resulting text after applying the instructions — no preamble, " +
+                    "no quotes, no explanations, no notes, no Markdown fence, and no JSON object.",
+            )
         }
         val dto = ChatAudioRequestDto(
             model = request.model,
+            // OpenAI's Chat Completions contract defaults to text, but spelling it out avoids an
+            // audio-capable model or compatible gateway choosing an audio-only response. This path
+            // inserts text into an editor and never needs synthesized audio output.
+            modalities = listOf("text"),
             temperature = 0.0,
             messages = listOf(
                 ChatAudioMessageDto(
@@ -326,12 +391,27 @@ class OpenAiCompatibleClient(
             .build()
         val body = executeForBody(httpRequest, onRetry = onRetry)
         val response = json.decodeFromString(ChatCompletionResponseDto.serializer(), body)
-        val text = response.choices.firstOrNull()?.message?.content.orEmpty()
-        if (text.isBlank() && response.choices.isEmpty()) {
+        val choice = response.choices.firstOrNull()
+        val rawText = choice?.message?.content
+            ?.takeIf(String::isNotBlank)
+            // Some audio-output-compatible gateways put the textual rendering beside the audio object.
+            // We request text-only above, but accepting this documented response field makes the parser
+            // resilient without paying for or playing synthesized audio.
+            ?: choice?.message?.audio?.transcript.orEmpty()
+        val finalText = unwrapSingleCallText(rawText).trim()
+        if (finalText.isBlank()) {
             val message = extractErrorMessage(body)
-            throw DictateApiException(DictateApiException.Kind.UNKNOWN, message ?: "Empty response from provider")
+                ?: choice?.message?.refusal?.takeIf(String::isNotBlank)
+                ?: buildString {
+                    append("The audio model returned no text")
+                    choice?.finishReason?.takeIf(String::isNotBlank)?.let {
+                        append(" (finish_reason=").append(it).append(')')
+                    }
+                    append(". Try gpt-audio-1.5, or turn off Single-call multimodal and use gpt-transcribe.")
+                }
+            throw DictateApiException(DictateApiException.Kind.UNKNOWN, message)
         }
-        return TranscriptionResult(text.trim())
+        return TranscriptionResult(finalText)
     }
 
     /**
@@ -780,6 +860,7 @@ class OpenAiCompatibleClient(
         maxRetries: Int = 3,
         onRetry: (attempt: Int) -> Unit = {},
         diagnosticLabel: String? = null,
+        giveUpOn: Set<Int> = emptySet(),
     ): String {
         var attempt = 0
         while (true) {
@@ -812,7 +893,7 @@ class OpenAiCompatibleClient(
                             "kind=${mapped.kind}",
                     )
                 }
-                if (mapped.kind.isRetryable && attempt < maxRetries) {
+                if (mapped.kind.isRetryable && mapped.httpStatus !in giveUpOn && attempt < maxRetries) {
                     attempt++
                     onRetry(attempt + 1) // report the upcoming attempt (2nd, 3rd, …)
                     delay(RETRY_DELAY_MS)
@@ -935,6 +1016,19 @@ class OpenAiCompatibleClient(
         }
     }
 
+    /**
+     * Reduces a language hint to the plain primary subtag most speech-to-text endpoints expect
+     * (ISO 639-1/639-3), e.g. "zh-TW" → "zh", "yue-HK" → "yue", "zh-Bopo-TW" → "zh", "en-US" → "en".
+     * Region/script subtags such as -TW/-HK cause providers like OpenRouter's Qwen3-ASR to reject the
+     * request with HTTP 400, and the written script (Traditional vs Simplified) is enforced downstream
+     * anyway, so only the base language is a useful recognition hint. Returns null for null/blank input
+     * or the "detect" sentinel, i.e. "send no language and let the provider auto-detect".
+     */
+    private fun recognitionLanguageCode(lang: String?): String? {
+        val trimmed = lang?.trim()?.takeIf { it.isNotEmpty() && it != "detect" } ?: return null
+        return trimmed.substringBefore('-').substringBefore('_').lowercase()
+    }
+
     private fun guessAudioMediaType(file: File): MediaType {
         val type = when (file.extension.lowercase()) {
             "mp3", "mpeg", "mpga" -> "audio/mpeg"
@@ -1017,10 +1111,20 @@ class OpenAiCompatibleClient(
     )
 
     @Serializable
-    private data class ChoiceDto(val message: ResponseMessageDto? = null)
+    private data class ChoiceDto(
+        val message: ResponseMessageDto? = null,
+        @SerialName("finish_reason") val finishReason: String? = null,
+    )
 
     @Serializable
-    private data class ResponseMessageDto(val content: String? = null)
+    private data class ResponseMessageDto(
+        val content: String? = null,
+        val audio: ResponseAudioDto? = null,
+        val refusal: String? = null,
+    )
+
+    @Serializable
+    private data class ResponseAudioDto(val transcript: String? = null)
 
     @Serializable
     private data class UsageDto(
@@ -1033,7 +1137,6 @@ class OpenAiCompatibleClient(
         val model: String,
         @SerialName("input_audio") val inputAudio: InputAudioDto,
         val language: String? = null,
-        val temperature: Double? = null,
     )
 
     @Serializable
@@ -1045,6 +1148,7 @@ class OpenAiCompatibleClient(
     private data class ChatAudioRequestDto(
         val model: String,
         val messages: List<ChatAudioMessageDto>,
+        val modalities: List<String>,
         // 0 → deterministic, accurate transcription (mirrors the Gemini generateContent path); max_tokens
         // is intentionally left unset so a long dictation is never truncated.
         val temperature: Double? = null,
@@ -1228,8 +1332,10 @@ class OpenAiCompatibleClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val RETRY_DELAY_MS = 3000L
         internal const val OPENROUTER_TRANSCRIPTION_MAX_RETRIES = 0
-        private const val OPENROUTER_TRANSCRIPTION_TEMPERATURE = 0.0
         internal const val NETWORK_CONNECT_TIMEOUT_SECONDS = 8L
+
+        /** STT statuses that trigger a single retry with the language hint dropped (auto-detect). */
+        private val LANGUAGE_RETRY_STATUSES = setOf(400, 422)
         private val HTTP_CLIENTS = ConcurrentHashMap<HttpClientKey, OkHttpClient>()
 
         private data class HttpClientKey(
@@ -1284,8 +1390,65 @@ class OpenAiCompatibleClient(
                 transcriptionApi = preset.transcriptionApi,
                 useChatAudio = useChatAudio,
                 trustUserCerts = trustUserCerts,
-                curatedModels = (preset.curatedTranscriptionModels + preset.curatedChatModels).distinct(),
+                curatedModels = (
+                    preset.curatedTranscriptionModels +
+                        preset.curatedChatModels +
+                        preset.curatedAudioChatModels
+                    ).distinct(),
             )
         )
     }
+}
+
+/**
+ * Audio chat models occasionally ignore the plain-text instruction and wrap their result in a tiny
+ * object such as `{"final_text":"…"}`. Unwrap only an entire, single-field object with a known output
+ * key; every other response is preserved verbatim so ordinary punctuation and dictated JSON survive.
+ */
+internal fun unwrapSingleCallText(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return trimmed
+    val candidate = if (trimmed.startsWith("```") && trimmed.endsWith("```")) {
+        val firstLineEnd = trimmed.indexOf('\n')
+        if (firstLineEnd < 0) trimmed else trimmed.substring(firstLineEnd + 1, trimmed.length - 3).trim()
+    } else {
+        trimmed
+    }
+    val obj = runCatching { Json.parseToJsonElement(candidate) as? JsonObject }.getOrNull()
+        ?: return trimmed
+    if (obj.size != 1) return trimmed
+    val key = obj.keys.single()
+    if (key !in SINGLE_CALL_TEXT_KEYS) return trimmed
+    return obj[key]?.jsonPrimitive?.contentOrNull?.trim() ?: trimmed
+}
+
+private val SINGLE_CALL_TEXT_KEYS = setOf(
+    "final_text",
+    "text",
+    "transcript",
+    "transcription",
+    "output",
+)
+
+/**
+ * Dedicated ASR models are served by audio/transcriptions or a Realtime transcription session. They
+ * cannot be placed in the single-call audio-chat path, even though both kinds of model accept audio.
+ */
+internal fun isDedicatedTranscriptionModel(modelId: String): Boolean {
+    val id = modelId.trim().lowercase()
+    return listOf(
+        "transcribe",
+        "transcription",
+        "whisper",
+        "speech-to-text",
+        "/stt",
+        "-stt",
+        "_stt",
+        "/asr",
+        "-asr",
+        "_asr",
+        "parakeet",
+        "voxtral",
+        "chirp",
+    ).any(id::contains)
 }

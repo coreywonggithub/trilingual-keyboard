@@ -360,6 +360,13 @@
         "direction": "ltr"
       },
       {
+        "id": "zhuyin_daqian",
+        "label": "注音（大千）",
+        "authors": [ "Trilingual Keyboard Contributors" ],
+        "direction": "ltr",
+        "modifier": "org.florisboard.layouts:zhuyin_daqian"
+      },
+      {
         "id": "qwertz",
         "label": "QWERTZ",
         "authors": [ "patrickgold" ],
@@ -504,6 +511,12 @@
         "id": "default",
         "label": "Default character modifier layout",
         "authors": [ "patrickgold" ],
+        "direction": "ltr"
+      },
+      {
+        "id": "zhuyin_daqian",
+        "label": "注音（大千）modifier layout",
+        "authors": [ "Trilingual Keyboard Contributors" ],
         "direction": "ltr"
       },
       {

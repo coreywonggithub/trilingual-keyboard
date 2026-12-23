@@ -31,12 +31,15 @@ import dev.patrickgold.florisboard.ime.ImeUiMode
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardFileStorage
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardItem
 import dev.patrickgold.florisboard.ime.clipboard.provider.ItemType
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.ime.input.InputShiftState
 import dev.patrickgold.florisboard.ime.keyboard.IncognitoMode
 import dev.patrickgold.florisboard.ime.keyboard.KeyboardMode
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.text.composing.Appender
 import dev.patrickgold.florisboard.ime.text.composing.Composer
+import dev.patrickgold.florisboard.ime.text.keyboard.PersonalTouchModel
+import dev.patrickgold.florisboard.ime.text.keyboard.TypingTelemetry
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.devtools.flogError
@@ -128,6 +131,27 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
                 editorInfo.imeOptions.flagNoPersonalizedLearning || prefs.suggestion.forceIncognitoModeFromDynamic.get()
             }
         }
+        // Typing-telemetry (slice 1): hard-disable capture in password / incognito / no-personalized-learning
+        // fields, regardless of the pref. Emits only an app-package + field-kind + orientation marker per field.
+        TypingTelemetry.init(appContext)
+        TypingTelemetry.setPrefEnabled(prefs.keyboard.typingTelemetry.get())
+        PersonalTouchModel.biasEnabled = prefs.keyboard.personalTouchBias.get()
+        val telemetryCapture = activeState.keyVariation != KeyVariation.PASSWORD &&
+            !activeState.isIncognitoMode &&
+            !editorInfo.imeOptions.flagNoPersonalizedLearning
+        val fieldKind = when {
+            activeState.keyVariation == KeyVariation.PASSWORD -> "password"
+            activeState.keyVariation == KeyVariation.EMAIL_ADDRESS -> "email"
+            activeState.keyVariation == KeyVariation.URI -> "uri"
+            activeState.keyboardMode == KeyboardMode.NUMERIC || activeState.keyboardMode == KeyboardMode.PHONE -> "number"
+            else -> "text"
+        }
+        TypingTelemetry.setFieldContext(
+            capture = telemetryCapture,
+            pkg = editorInfo.packageName ?: "",
+            fieldKind = fieldKind,
+            orientation = appContext.resources.configuration.orientation,
+        )
     }
 
     override fun handleSelectionUpdate(oldSelection: EditorRange, newSelection: EditorRange, composing: EditorRange) {
@@ -149,7 +173,11 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     }
 
     override fun shouldDetermineComposingRegion(editorInfo: FlorisEditorInfo): Boolean {
-        return super.shouldDetermineComposingRegion(editorInfo) &&
+        return shouldDetermineComposingRegionForProfile(
+            isRichInputEditor = editorInfo.isRichInputEditor,
+            hostDisablesSuggestions = editorInfo.inputAttributes.flagTextNoSuggestions,
+            profile = InputProfile.from(subtypeManager.activeSubtype),
+        ) &&
             (phantomSpace.isInactive || phantomSpace.showComposingRegion)
     }
 
@@ -200,6 +228,7 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     }
 
     override fun commitChar(char: String): Boolean {
+        TypingTelemetry.commit(char, "char")
         val isInsertAutoSpaceBeforeChar = shouldInsertAutoSpaceBefore(char)
         val isInsertAutoSpaceAfterChar = shouldInsertAutoSpaceAfter(char)
         val isDeletePreviousSpace = isInsertAutoSpaceAfterChar && autoSpace.isActive
@@ -231,6 +260,7 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
      * @return True on success, false if an error occurred or the input connection is invalid.
      */
     override fun commitText(text: String): Boolean {
+        TypingTelemetry.commit(text, "text")
         val isPhantomSpaceActive = phantomSpace.determine(text)
         autoSpace.setInactive()
         phantomSpace.setInactive()
@@ -249,20 +279,46 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun commitTextRaw(text: String): Boolean = super.commitText(text)
 
     /**
+     * Commits output from dictation/rewrite as a completed edit. External output is not typing-engine
+     * composition and must not leak into the next English autocorrect or Chinese Pinyin query.
+     */
+    fun commitExternalText(text: String): Boolean {
+        val isPhantomSpaceActive = phantomSpace.determine(text)
+        autoSpace.setInactive()
+        phantomSpace.setInactive()
+        val committed = if (isPhantomSpaceActive) {
+            super.commitFinalizedText("$SPACE$text")
+        } else {
+            super.commitFinalizedText(text)
+        }
+        if (committed) nlpManager.clearSuggestions()
+        return committed
+    }
+
+    /** Append-only realtime preview text, kept byte-identical and outside normal composition. */
+    fun commitDictationPreviewText(text: String): Boolean {
+        val committed = super.commitFinalizedText(text)
+        if (committed) nlpManager.clearSuggestions()
+        return committed
+    }
+
+    /** Finalizes a realtime preview even when the provider's final text is byte-identical. */
+    fun finishExternalTextCommit(): Boolean {
+        val committed = super.finishCurrentExternalEdit()
+        if (committed) nlpManager.clearSuggestions()
+        return committed
+    }
+
+    /**
      * Real-time dictation finalize (issue #128): atomically replace the [deleteBefore] characters right
      * before the cursor with [text] in a single batch edit, so swapping the live-streamed preview for the
-     * finished/reworded result happens in one step instead of flashing character-by-character. Written
-     * straight to the InputConnection; the editor resyncs on the following selection update.
+     * finished/reworded result happens in one step instead of flashing character-by-character. The
+     * editor's expected-content model and final composing boundary are updated in that same batch.
      */
     fun replaceDictationTail(deleteBefore: Int, text: String): Boolean {
-        val ic = currentInputConnection() ?: return false
-        ic.beginBatchEdit()
-        ic.finishComposingText()
-        if (deleteBefore > 0) ic.deleteSurroundingText(deleteBefore, 0)
-        if (text.isNotEmpty()) ic.commitText(text, 1)
-        ic.endBatchEdit()
-        updateLastCommitPosition()
-        return true
+        val committed = super.replaceBeforeCursorWithFinalizedText(deleteBefore, text)
+        if (committed) nlpManager.clearSuggestions()
+        return committed
     }
 
     /**
@@ -279,6 +335,7 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     fun commitCompletion(candidate: SuggestionCandidate): Boolean {
         val text = candidate.text.toString()
         if (text.isEmpty() || activeInfo.isRawInputEditor) return false
+        TypingTelemetry.commit(text, "suggestion")
         val content = activeContent
         return if (content.composing.isValid) {
             phantomSpace.setActive(showComposingRegion = false, candidate = candidate)
@@ -295,6 +352,35 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
                 updateLastCommitPosition()
             }
         }
+    }
+
+    fun commitPartialCompletion(candidate: SuggestionCandidate, remainingComposingText: String): Boolean {
+        phantomSpace.setInactive()
+        autoSpace.setInactive()
+        return commitComposingPrefix(candidate.text.toString(), remainingComposingText)
+    }
+
+    /**
+     * Commits whatever is still composing and closes the region so the next keystroke starts a new
+     * word. Used when the input profile changes: tapping EN → 國/粵 is an explicit language boundary,
+     * and without this the pending Latin text stays composing so a following Pinyin letter appends to
+     * it — typing "ah" under EN then switching and typing "a" composed "aha" and offered 啊哈 instead
+     * of committing "ah" and starting a fresh 啊.
+     *
+     * The phantom space must be armed with `showComposingRegion = false` for the same reason the
+     * Enter commit does it: otherwise [shouldDetermineComposingRegion] lets the next keystroke
+     * re-determine the region and span it straight back over the text just committed, which
+     * reproduces the very linking this is meant to prevent.
+     */
+    fun finalizePendingComposing(): Boolean {
+        if (activeInfo.isRawInputEditor) return false
+        val composingText = activeContent.composingText
+        if (composingText.isEmpty()) return false
+        if (!finalizeComposingText(composingText)) return false
+        phantomSpace.setActive(showComposingRegion = false)
+        autoSpace.setInactive()
+        updateLastCommitPosition()
+        return true
     }
 
     /**
@@ -431,6 +517,18 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }
         autoSpace.setInactive()
         phantomSpace.setInactive()
+        // Record what is about to disappear. A delete with no payload leaves a hole in the timeline,
+        // and the offline pass then has to reconstruct the document from the commits on either side.
+        val removed = runCatching {
+            val before = content.textBeforeSelection
+            when {
+                content.selection.isSelectionMode -> content.selectedText
+                before.isEmpty() -> ""
+                unit == OperationUnit.CHARACTERS -> before.substring(before.offsetByCodePoints(before.length, -1))
+                else -> before.takeLastWhile { !it.isWhitespace() }.ifEmpty { before.takeLast(1) }
+            }
+        }.getOrDefault("")
+        TypingTelemetry.delete(if (unit == OperationUnit.CHARACTERS) "char" else "word", removed)
         return if (content.selection.isSelectionMode) {
             commitText("")
         } else runBlocking {
@@ -594,8 +692,16 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
     }
 
     fun tryPerformEnterCommitRaw(): Boolean {
-        return if (subtypeManager.activeSubtype.primaryLocale.language.startsWith("zh") && activeContent.composing.length > 0) {
-            finalizeComposingText(activeContent.composingText)
+        val profile = InputProfile.from(subtypeManager.activeSubtype)
+        return if (shouldCommitRawCompositionOnEnter(profile, activeContent.composing.length)) {
+            finalizeComposingText(activeContent.composingText).also { committed ->
+                // After Enter commits the raw composition, set a phantom space so the NEXT keystroke doesn't
+                // re-span the composing region back over the just-committed text. Without this, Enter removed
+                // the underscore but the following pinyin re-absorbed the English word — "Qwen" + "ji" linked
+                // into "Qwenji" instead of starting a fresh Chinese word. Committing a candidate already sets
+                // this boundary; Enter did not. showComposingRegion = false keeps the committed text committed.
+                if (committed) phantomSpace.setActive(showComposingRegion = false)
+            }
         } else {
             false
         }
@@ -635,6 +741,14 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         autoSpace.setInactive()
         phantomSpace.setInactive()
         return sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true, shift = true))
+    }
+
+    override fun handleFinishInputView() {
+        // The last thing worth knowing about a field is what it ended up saying. Emitted before the
+        // reset below clears the content, and subject to the same capture rules as every other event.
+        val content = activeContent
+        TypingTelemetry.fieldResult(content.text, content.selection.start)
+        super.handleFinishInputView()
     }
 
     override fun reset() {
@@ -759,3 +873,19 @@ class EditorInstance(context: Context) : AbstractEditorInstance(context) {
         }
     }
 }
+
+/**
+ * Chinese conversion is core input, not optional prediction: a host's NO_SUGGESTIONS flag may hide
+ * English autocorrect but must not turn 國/粵 into raw Latin keyboards.
+ */
+internal fun shouldDetermineComposingRegionForProfile(
+    isRichInputEditor: Boolean,
+    hostDisablesSuggestions: Boolean,
+    profile: InputProfile?,
+): Boolean = isRichInputEditor && (
+    !hostDisablesSuggestions || profile?.usesChineseConversion == true
+)
+
+/** Enter accepts literal Latin composition in both Chinese profiles; Space still chooses Han. */
+internal fun shouldCommitRawCompositionOnEnter(profile: InputProfile?, composingLength: Int): Boolean =
+    composingLength > 0 && (profile == InputProfile.MANDARIN || profile == InputProfile.CANTONESE)

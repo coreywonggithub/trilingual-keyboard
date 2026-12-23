@@ -233,6 +233,13 @@ interface SuggestionProvider : NlpProvider {
 
     val forcesSuggestionOn
         get() = false
+
+    /**
+     * True when [determineLocalComposing] reads nothing that [create] loads, so the editor may call it while
+     * the provider is still loading. The default implementation only uses the break iterators.
+     */
+    val determinesComposingWithoutLoading: Boolean
+        get() = true
 }
 
 /**

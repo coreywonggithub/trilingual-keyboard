@@ -23,6 +23,7 @@ import java.net.Proxy
 import java.util.Locale
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction
 import dev.patrickgold.florisboard.ime.smartbar.quickaction.keyData
+import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
 import dev.patrickgold.florisboard.ime.text.key.KeyCode
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 
@@ -194,7 +195,7 @@ object DictateLegacyMigrator {
 
     /**
      * On the first run of a fresh install, adds the device's system language to the dictation language
-     * selection (on top of the default `{detect, en}`) so a non-English user can dictate in their own
+     * selection (on top of the original upstream `{detect, en}` default) so a non-English user can dictate in their own
      * language straight away without digging through settings. Only an *untouched* default selection is
      * augmented, so legacy upgraders (whose languages were already imported above) and users who have
      * customised the list are left alone. Idempotent via `prefs.dictate.inputLanguagesSeeded`.
@@ -289,6 +290,61 @@ object DictateLegacyMigrator {
         if (prefs.dictate.livePromptActionRemoved.get()) return
         removeActionIfPresent(KeyCode.DICTATE_LIVE_PROMPT)
         prefs.dictate.livePromptActionRemoved.set(true)
+    }
+
+    /**
+     * Takes the incognito toggle off the Smartbar and clears it if it is stuck on.
+     *
+     * The toggle persists `forceIncognitoModeFromDynamic`, and `EditorInstance` reads that on every field,
+     * so one stray tap puts the keyboard into incognito for good — across restarts, with only a small
+     * icon to say so. That silenced the learning of the keyboard for days without anybody noticing.
+     *
+     * The action is moved to the hidden set rather than deleted, so it can still be dragged back from the
+     * action editor by someone who actually wants it. Incognito itself is untouched: a field that asks for
+     * no personalized learning still gets it, which is the part that exists for a reason.
+     */
+    /**
+     * Binds spacebar long-press to the profile switch for installs that predate the new default.
+     *
+     * Only moves the pref when it is still at [SwipeAction.NO_ACTION] — the old default — so a deliberate
+     * choice is never overwritten. The toolbar's profile buttons are hidden behind the candidate row while
+     * composing, which is precisely when a mid-sentence switch is needed.
+     */
+    suspend fun migrateSpaceLongPressSwitchIfNeeded() {
+        val prefs by FlorisPreferenceStore
+        if (prefs.dictate.spaceLongPressSwitchMigrated.get()) return
+        if (prefs.gestures.spaceBarLongPress.get() == SwipeAction.NO_ACTION) {
+            prefs.gestures.spaceBarLongPress.set(SwipeAction.SWITCH_TO_NEXT_SUBTYPE)
+        }
+        prefs.dictate.spaceLongPressSwitchMigrated.set(true)
+    }
+
+    suspend fun retireIncognitoQuickActionIfNeeded() {
+        val prefs by FlorisPreferenceStore
+        if (prefs.dictate.incognitoQuickActionRetired.get()) return
+        prefs.suggestion.forceIncognitoModeFromDynamic.set(false)
+        hideActionIfVisible(KeyCode.TOGGLE_INCOGNITO_MODE)
+        prefs.dictate.incognitoQuickActionRetired.set(true)
+    }
+
+    /**
+     * Moves every action with [code] out of the sticky/dynamic slots and into the hidden set, so it is off
+     * the bar but still re-addable. No-op when it is already hidden or absent.
+     */
+    private suspend fun hideActionIfVisible(code: Int) {
+        val prefs by FlorisPreferenceStore
+        val arrangement = prefs.smartbar.actionArrangement.get()
+        val matches = { action: QuickAction -> action.keyData().code == code }
+        val visible = arrangement.dynamicActions.filter(matches) +
+            listOfNotNull(arrangement.stickyAction?.takeIf(matches))
+        if (visible.isEmpty()) return
+        prefs.smartbar.actionArrangement.set(
+            arrangement.copy(
+                stickyAction = arrangement.stickyAction?.takeUnless(matches),
+                dynamicActions = arrangement.dynamicActions.filterNot(matches),
+                hiddenActions = arrangement.hiddenActions.filterNot(matches) + visible,
+            ),
+        )
     }
 
     /**

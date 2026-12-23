@@ -210,13 +210,26 @@ private fun ImeInnerWindow() {
     // Classic keyboard-less dictation layout (issue #125): replaces the typing keyboard in the TEXT
     // slot when enabled. In SWIPE mode a horizontal swipe flips to the modern keyboard and back.
     val legacyLayout by prefs.dictate.legacyLayout.collectAsState()
-    var showModernKeyboard by remember { mutableStateOf(false) }
-    // Snap back to the legacy home view whenever the layout leaves the plain typing keyboard (e.g. the
-    // emoji/clipboard/dictate panels open), so returning to TEXT lands on the dictation UI again.
-    LaunchedEffect(state.imeUiMode, legacyLayout) {
+    // Swipe mode's home page: the typing keyboard (default since v176) or the recorder.
+    val swipeOpensOnKeyboard by prefs.dictate.legacySwipeOpensOnKeyboard.collectAsState()
+    var showModernKeyboard by remember { mutableStateOf(swipeOpensOnKeyboard) }
+    // A running emoji or GIF search types its query on the modern keyboard, whose Smartbar slot holds the
+    // search bar (TextInputLayout). See textSlotFor.
+    val emojiSearchQuery by keyboardManager.emojiSearchQuery.collectAsState()
+    val gifSearchQuery by keyboardManager.gifSearchQuery.collectAsState()
+    val searchActive = emojiSearchQuery != null || gifSearchQuery != null
+    // Snap back to the swipe-mode home whenever the layout leaves the plain typing keyboard (e.g. the
+    // emoji/clipboard/dictate panels open), so returning to TEXT lands on the home page again.
+    LaunchedEffect(state.imeUiMode, legacyLayout, swipeOpensOnKeyboard) {
         if (state.imeUiMode != ImeUiMode.TEXT || legacyLayout != DictateLegacyLayout.SWIPE) {
-            showModernKeyboard = false
+            showModernKeyboard = swipeOpensOnKeyboard
         }
+    }
+    // ...and every time the keyboard is hidden or shown, so each opening starts on the home page, and when
+    // the setting changes. Collected in a coroutine rather than as Compose state: while the window is
+    // hidden no frames run, so a state read could miss a quick hide-then-show.
+    LaunchedEffect(windowController, swipeOpensOnKeyboard) {
+        windowController.isWindowShown.collect { showModernKeyboard = swipeOpensOnKeyboard }
     }
 
     ProvideActualLayoutDirection {
@@ -247,13 +260,17 @@ private fun ImeInnerWindow() {
         allowClip = false,
     ) {
         Column {
-            when (state.imeUiMode) {
-                ImeUiMode.TEXT -> when {
+            // One call site for browsing GIFs and for typing a GIF search, so the panel (its GIFs, its scroll
+            // position, its search bar) stays put when the keyboard comes up inside it.
+            if (showsGifPanel(state.imeUiMode, gifSearchQuery != null)) {
+                ProvideActualLayoutDirection { GifPanel() }
+            } else when (state.imeUiMode) {
+                ImeUiMode.TEXT -> when (textSlotFor(legacyLayout, showModernKeyboard, searchActive)) {
                     // Locked to the classic dictation UI – the typing keyboard is never shown.
-                    legacyLayout == DictateLegacyLayout.LOCKED ->
+                    TextSlot.LEGACY ->
                         ProvideActualLayoutDirection { LegacyDictateLayout() }
                     // Swipe mode, on the dictation home: swipe left/right reveals the modern keyboard.
-                    legacyLayout == DictateLegacyLayout.SWIPE && !showModernKeyboard ->
+                    TextSlot.LEGACY_SWIPE ->
                         ProvideActualLayoutDirection {
                             LegacyDictateLayout(
                                 modifier = Modifier.legacySwipeToggle { showModernKeyboard = true },
@@ -263,7 +280,7 @@ private fun ImeInnerWindow() {
                     // dictation UI (intercepted before the keys). Glide typing is suppressed only while
                     // this exact branch is composed – a DisposableEffect flips it back on the way out, so
                     // it can never get stuck off on the normal keyboard.
-                    legacyLayout == DictateLegacyLayout.SWIPE && showModernKeyboard -> {
+                    TextSlot.MODERN_SWIPE_BACK -> {
                         DisposableEffect(Unit) {
                             LegacyLayoutState.suppressGlide.value = true
                             onDispose { LegacyLayoutState.suppressGlide.value = false }
@@ -274,18 +291,55 @@ private fun ImeInnerWindow() {
                             },
                         ) { TextInputLayout() }
                     }
-                    else -> TextInputLayout()
+                    TextSlot.MODERN -> TextInputLayout()
                 }
                 ImeUiMode.MEDIA -> ProvideActualLayoutDirection { MediaInputLayout() }
                 ImeUiMode.CLIPBOARD -> ProvideActualLayoutDirection { ClipboardInputLayout() }
                 ImeUiMode.DICTATE -> ProvideActualLayoutDirection { DictateInputLayout() }
                 ImeUiMode.HISTORY -> ProvideActualLayoutDirection { DictateHistoryLayout() }
-                ImeUiMode.GIF -> ProvideActualLayoutDirection { GifPanel() }
+                ImeUiMode.GIF -> Unit // handled above
             }
             ImeSystemUiFloating()
         }
         ImeWindowResizeHandlesFixed()
     }
+}
+
+/**
+ * Whether the window shows the GIF panel: while browsing it, and while its search is being typed. The typing
+ * itself runs in [ImeUiMode.TEXT], so keys, shift and the symbol pages work as they always do.
+ */
+internal fun showsGifPanel(mode: ImeUiMode, gifSearchActive: Boolean): Boolean =
+    mode == ImeUiMode.GIF || (gifSearchActive && mode == ImeUiMode.TEXT)
+
+/** What the TEXT slot of the window shows. */
+internal enum class TextSlot {
+    /** The modern typing keyboard. */
+    MODERN,
+    /** The modern keyboard reached from the swipe-mode dictation home; a horizontal swipe goes back. */
+    MODERN_SWIPE_BACK,
+    /** The classic dictation UI only (legacy layout LOCKED). */
+    LEGACY,
+    /** The classic dictation UI as the swipe-mode home. */
+    LEGACY_SWIPE,
+}
+
+/**
+ * Picks the TEXT slot's content. An emoji or GIF search always gets the modern keyboard: its search bar
+ * and the keys that type the query exist only there. Until v175 the search ignored the legacy layout, so
+ * in SWIPE or LOCKED mode starting a search from the GIF panel (or the emoji palette) landed back on the
+ * dictation UI and the search bar vanished.
+ */
+internal fun textSlotFor(
+    legacyLayout: DictateLegacyLayout,
+    showModernKeyboard: Boolean,
+    searchActive: Boolean,
+): TextSlot = when {
+    searchActive -> TextSlot.MODERN
+    legacyLayout == DictateLegacyLayout.LOCKED -> TextSlot.LEGACY
+    legacyLayout == DictateLegacyLayout.SWIPE && !showModernKeyboard -> TextSlot.LEGACY_SWIPE
+    legacyLayout == DictateLegacyLayout.SWIPE -> TextSlot.MODERN_SWIPE_BACK
+    else -> TextSlot.MODERN
 }
 
 @Composable

@@ -25,6 +25,7 @@ import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.keyboard.KeyData
 import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
 import dev.patrickgold.florisboard.ime.text.key.KeyCode
+import dev.patrickgold.florisboard.ime.text.key.KeyType
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 import org.florisboard.lib.android.removeAndReturn
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
@@ -54,6 +55,22 @@ class InputEventDispatcher private constructor(private val repeatableKeyCodes: I
     private val pressedKeys = guardedByLock { SparseArrayCompat<PressedKeyInfo>() }
     private var lastKeyEventDown: EventData = EventData(0L, TextKeyData.UNSPECIFIED)
     private var lastKeyEventUp: EventData = EventData(0L, TextKeyData.UNSPECIFIED)
+    @Volatile
+    private var lastTypedAt = 0L
+
+    /** Whether a letter, a digit or backspace was pressed in the last [ms] milliseconds. */
+    fun typedWithin(ms: Long): Boolean = SystemClock.uptimeMillis() - lastTypedAt < ms
+
+    /** For a word that did not come from single keys: a glide. */
+    fun noteTyped() {
+        lastTypedAt = SystemClock.uptimeMillis()
+    }
+
+    private fun noteTyping(data: KeyData) {
+        if (data.type == KeyType.CHARACTER || data.type == KeyType.NUMERIC || data.code == KeyCode.DELETE) {
+            noteTyped()
+        }
+    }
 
     /**
      * The input key event register. If null, the dispatcher will still process input, but won't dispatch them to an
@@ -127,6 +144,7 @@ class InputEventDispatcher private constructor(private val repeatableKeyCodes: I
             return@withLock pressedKeyInfo
         }
         if (result != null) {
+            noteTyping(data)
             keyEventReceiver?.onInputKeyDown(data)
             lastKeyEventDown = EventData(eventTime, data)
         }
@@ -157,6 +175,7 @@ class InputEventDispatcher private constructor(private val repeatableKeyCodes: I
         pressedKeys.withLock { pressedKeys ->
             pressedKeys.removeAndReturn(data.code)?.also { it.cancelJobs() }
         }
+        noteTyping(data)
         val eventData = EventData(SystemClock.uptimeMillis(), data)
         keyEventReceiver?.onInputKeyDown(data)
         lastKeyEventDown = eventData

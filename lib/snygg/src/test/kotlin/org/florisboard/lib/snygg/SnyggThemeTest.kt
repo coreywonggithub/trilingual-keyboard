@@ -52,6 +52,32 @@ class SnyggThemeTest {
     }
 
     @Test
+    fun `primary override wins over dynamic colors and leaves the others alone`() {
+        val stylesheet = SnyggStylesheet.v2 {
+            defines {
+                "--primary" to dynamicDarkColor("inversePrimary")
+                "--on-primary" to dynamicDarkColor("onPrimary")
+                "--surface" to dynamicDarkColor("surface")
+            }
+            "enter" {
+                background = `var`("--primary")
+                foreground = `var`("--on-primary")
+            }
+            "key" { background = `var`("--surface") }
+        }
+        fun SnyggTheme.enter() = assertIs<SnyggStaticColorValue>(helperQuery("enter").background).color
+
+        val plain = SnyggTheme.compileFrom(stylesheet, accentColor = Color.Red)
+        assertEquals(darkScheme.inversePrimary, plain.enter())
+
+        val jade = Color(0xFF128A66)
+        val overridden = SnyggTheme.compileFrom(stylesheet, accentColor = Color.Red, primaryOverride = jade)
+        assertEquals(jade, overridden.enter())
+        assertEquals(Color.White, assertIs<SnyggStaticColorValue>(overridden.helperQuery("enter").foreground).color)
+        assertEquals(plain.helperQuery("key").background, overridden.helperQuery("key").background)
+    }
+
+    @Test
     fun `basic theme compilation`() {
         val stylesheet = SnyggStylesheet.v2 {
             defines {

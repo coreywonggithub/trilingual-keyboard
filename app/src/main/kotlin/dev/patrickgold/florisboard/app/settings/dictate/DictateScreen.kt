@@ -530,6 +530,17 @@ fun DictateLayoutScreen() = FlorisScreen {
             },
         )
 
+        // Swipe mode: open on the typing keyboard (default since v176) or on the recorder.
+        if (legacyMode == DictateLegacyLayout.SWIPE) {
+            SwitchPreference(
+                prefs.dictate.legacySwipeOpensOnKeyboard,
+                icon = Icons.Default.Keyboard,
+                modifier = Modifier.settingsSearchAnchor("dictate__legacy_swipe_opens_on_keyboard_title"),
+                title = stringRes(R.string.dictate__legacy_swipe_opens_on_keyboard_title),
+                summary = stringRes(R.string.dictate__legacy_swipe_opens_on_keyboard_summary),
+            )
+        }
+
         // The layout customisation only makes sense once the classic layout is actually in use (#183/#194).
         if (legacyMode != DictateLegacyLayout.OFF) {
             ListPreference(

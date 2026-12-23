@@ -43,6 +43,13 @@ fun SmartbarScreen() = FlorisScreen {
             title = stringRes(R.string.pref__smartbar__enabled__label),
             summary = stringRes(R.string.pref__smartbar__enabled__summary),
         )
+        SwitchPreference(
+            prefs.smartbar.twoBars,
+            modifier = Modifier.settingsSearchAnchor("pref__smartbar__two_bars__label"),
+            title = stringRes(R.string.pref__smartbar__two_bars__label),
+            summary = stringRes(R.string.pref__smartbar__two_bars__summary),
+            enabledIf = { prefs.smartbar.enabled isEqualTo true },
+        )
         ListPreference(
             listPref = prefs.smartbar.layout,
             modifier = Modifier.settingsSearchAnchor("pref__smartbar__layout__label"),

@@ -621,18 +621,18 @@
     <string name="backup_and_restore__restore__success">Az adatok sikeresen helyreállítva!</string>
     <string name="backup_and_restore__restore__failure">Nem sikerült helyreállítani az adatokat: {error_message}</string>
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Dictate hibajelentés</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Elnézést a kellemetlenségért, de a Dictate összeomlott egy váratlan hiba miatt.</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Trilingual Keyboard hibajelentés</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Elnézést a kellemetlenségért, de a Trilingual Keyboard összeomlott egy váratlan hiba miatt.</string>
     <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">Ha szeretné jelenteni ezt a hibát, elsőnek nézze meg a hibakövetőt a GitHubon, hogy az összeomlása nem volt-e már jelentve.\nHa nem volt, másolja ki a generált összeomlásnaplót, és nyisson egy új hibajelentést. Használja a \"%s\" sablont, és töltse ki a leírást, írja le, hogy hogyan lehet előhozni a hibát, és illessze be az összeomlási naplót is a végére. Ez segít jobbá és stabilabbá tenni a Dictateot mindenki számára. Köszönöm!</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">Rendszervágólapra másolás</string>
     <string name="crash_dialog__copy_to_clipboard_success" comment="Label of Copy to clipboard success message in crash dialog">Rendszervágólapra másolva</string>
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">Nem lehet rendszervágólapra másolni: nem található vágólapkezelő</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Hibakövető megnyitása (github.com)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Bezárás</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Dictate hibajelentések</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">A Dictate leállt…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Trilingual Keyboard hibajelentések</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">A Trilingual Keyboard leállt…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Érintse meg a hiba részleteinek megtekintéséhez</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Úgy tűnik, hogy a Dictate többször leállt…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Úgy tűnik, hogy a Trilingual Keyboard többször leállt…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Visszalépés az előző billentyűzetre, a végtelen összeomlás megakadályozásához. Érintse meg a hiba részleteinek megtekintéséhez</string>
     <!-- Clipboard strings -->
     <string name="clipboard__header_title">Vágólap</string>

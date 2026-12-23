@@ -43,6 +43,19 @@ data class GifPage(
 }
 
 /**
+ * Appends [incoming] onto [current], keeping only the GIFs whose [GifItem.id] is not in the list yet.
+ *
+ * Taken from upstream (131ce1f5, their issue #307). KLIPY returns the same GIF twice inside a single page,
+ * and again on the next page once its ranking has shifted. The grid in [GifPanel] keys its items by that id,
+ * and Compose throws on a repeated key out of the measure pass, which takes the whole keyboard down. Every
+ * page goes through here, the first one included.
+ */
+fun appendUnseenGifs(current: List<GifItem>, incoming: List<GifItem>): List<GifItem> {
+    val seen = current.mapTo(HashSet(current.size + incoming.size)) { it.id }
+    return current + incoming.filter { seen.add(it.id) }
+}
+
+/**
  * Abstraction over an online GIF search backend. Implementations must be safe to call from a
  * coroutine (they perform network I/O internally on [kotlinx.coroutines.Dispatchers.IO]).
  */

@@ -1,7 +1,7 @@
-DICTATE — THIRD-PARTY DATA ATTRIBUTIONS
-=======================================
+LANGUAGE DATA: SOURCES AND LICENSES
+===================================
 
-Dictate bundles and/or downloads language data derived from the following freely
+This app bundles and/or downloads language data derived from the following freely
 licensed corpora. Only aggregate frequency data (word and word-pair counts) is
 redistributed — never the underlying source texts.
 
@@ -16,6 +16,7 @@ Derived from the OPUS OpenSubtitles frequency lists.
     Large Parallel Corpora from Movie and TV Subtitles", LREC 2016.
 Casing was restored using the Hunspell dictionaries (github.com/wooorm/dictionaries)
 as a build-time oracle only; their word lists are not redistributed.
+About 200 names of products and technical terms were added to the English list by hand.
 
 
 2. Bigram (word-pair) frequency data for autocorrect context (Tier 2)
@@ -47,5 +48,96 @@ Downloaded on demand into <filesDir>/dictate-models/<model>/ ; no audio ever lea
   - The Silero VAD model used to segment long recordings — © Silero Team, MIT License.
     https://github.com/snakers4/silero-vad
 
-All of the above permit redistribution; the files are mirrored on the project's own GitHub release
-for a stable, project-controlled source.
+All of the above permit redistribution; the files are downloaded from the GitHub release
+of Dictate Keyboard.
+
+
+4. Traditional Chinese Pinyin seed dictionary
+----------------------------------------------
+File: ime/rime/terra_pinyin.dict.yaml
+
+Terra Pinyin is maintained by the Rime project and supplies Traditional Chinese
+character/phrase-to-Pinyin mappings used by the offline Mandarin and Cantonese-via-Mandarin-Pinyin
+profiles.
+  - Rime Terra Pinyin: https://github.com/rime/rime-terra-pinyin
+  - Dictionary version bundled here: 2026.07.17
+  - Dictionary license: Creative Commons Attribution-ShareAlike 3.0
+    https://creativecommons.org/licenses/by-sa/3.0/
+  - The dictionary header attributes CC-CEDICT/MDBG and the original referenced works; that header
+    is preserved verbatim in the redistributed file.
+
+
+5. Modern Traditional Chinese phrase seed
+------------------------------------------
+File: ime/rime/cc_cedict_modern_traditional.dict.yaml
+
+Generated from CC-CEDICT's reviewed Traditional entries and explicit Pinyin, ranked with Rime
+Essay word frequencies. The generated Rime-format data remains separately attributed data under
+the source terms; no GPL corpus or runtime conversion library is bundled.
+  - CC-CEDICT: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+  - Download version: 1.0 / subversion 0, 2026-07-20T07:52:00Z, 124,724 source entries
+  - CC-CEDICT license: Creative Commons Attribution-ShareAlike 4.0
+    https://creativecommons.org/licenses/by-sa/4.0/
+  - Rime Essay: https://github.com/rime/rime-essay
+  - Rime Essay source commit: e9b1a374a6ea015fca5bdd04318924b4483ac35a
+  - Rime Essay license: GNU Lesser General Public License v3
+  - Generation script: tools/pinyin-dict/generate_cc_cedict_seed.py
+
+
+6. Zhuyin syllable conversion table
+------------------------------------
+File: ime/trilingual/zhuyin_syllables.tsv
+
+Generated from the pronunciations already present in the bundled Terra Pinyin seed. Build-time
+Pinyin-to-Bopomofo conversion uses pypinyin 0.55.0; pypinyin code is not bundled in the app.
+  - pypinyin: https://github.com/mozillazg/python-pinyin
+  - License: MIT
+  - Generation script: tools/pinyin-dict/generate_zhuyin_syllables.py
+
+
+7. Taiwan Traditional Mandarin phrase ranking
+----------------------------------------------
+File: ime/trilingual/mcbopomofo_ranked_traditional.tsv
+
+Generated from McBopomofo's curated multi-character Traditional phrase mappings and phrase
+occurrence data. Native Zhuyin readings are converted at build time to the same toneless
+Hanyu-Pinyin index used by 國; 注 decodes into that identical index at runtime.
+  - McBopomofo: https://github.com/openvanilla/McBopomofo
+  - Source commit: ee9941a6bdafe0fd58412207c04c1e985dd57b03
+  - BPMFMappings.txt was originally simplified from libtabe tsi.src (BSD licensed) with
+    McBopomofo modifications.
+  - McBopomofo project/data license: MIT; bundled copy at license/mcbopomofo_license.txt
+  - Generation script: tools/pinyin-dict/generate_mcbopomofo_ranked_seed.py
+
+
+8. Native Rime conversion engine
+--------------------------------
+Files: lib/<abi>/libtrilingual_rime.so
+
+The optional on-device sentence composer and user dictionary are built from official upstream
+librime sources through the project's clean-room JNI bridge. No Trime or other GPL keyboard-wrapper
+code is included.
+  - librime 1.16.1 — Rime Input Method Engine, BSD 3-Clause
+    https://github.com/rime/librime
+  - Boost 1.89.0 — Boost Software License 1.0
+    https://www.boost.org/
+  - yaml-cpp — MIT License
+    https://github.com/jbeder/yaml-cpp
+  - LevelDB — BSD 3-Clause
+    https://github.com/google/leveldb
+  - marisa-trie — BSD 2-Clause / LGPL 2.1 dual license; this distribution uses BSD 2-Clause
+    https://github.com/s-yata/marisa-trie
+  - OpenCC — Apache License 2.0
+    https://github.com/BYVoid/OpenCC
+
+
+9. Everyday Mandarin and Cantonese words
+----------------------------------------
+Files: ime/trilingual/mandarin_pinyin.tsv, ime/trilingual/cantonese_hanyu_pinyin.tsv,
+       ime/trilingual/cantonese_core_characters.tsv
+
+Made for this project: everyday phrases, and names of places, shops and institutions in Hong Kong and
+Taiwan, drafted with the Qwen language model and corrected by hand. Their readings come from CC-CEDICT
+(see 5) and pypinyin (see 6).
+  - License: Creative Commons Attribution-ShareAlike 4.0
+    https://creativecommons.org/licenses/by-sa/4.0/

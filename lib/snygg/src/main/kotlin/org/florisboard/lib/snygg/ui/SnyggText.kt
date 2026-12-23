@@ -56,6 +56,7 @@ fun SnyggText(
     attributes: SnyggQueryAttributes = emptyMap(),
     selector: SnyggSelector? = null,
     modifier: Modifier = Modifier,
+    fontSize: TextUnit? = null,
     fontWeight: FontWeight? = null,
     // Optional overrides for cases where the caller needs a fixed line budget (e.g. a two-line preview)
     // instead of the themed values; null falls back to the stylesheet.
@@ -77,7 +78,7 @@ fun SnyggText(
             // scale multiplies every sp size, a NaN/∞ would reach Compose's Text and crash it on measure
             // ("lineHeight can't be negative (NaN)"). Coerce those to Unspecified so a bad theme can't crash
             // the keyboard (issue: SnyggText NaN lineHeight).
-            fontSize = style.fontSize().finiteOrUnspecified(),
+            fontSize = fontSize ?: style.fontSize().finiteOrUnspecified(),
             fontStyle = style.fontStyle(),
             // Optional override (e.g. bold the autocorrect/auto-commit candidate, issue #150) — falls back
             // to the themed weight when null.

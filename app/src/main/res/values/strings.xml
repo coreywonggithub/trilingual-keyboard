@@ -1,5 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="app_name">Dictate</string>
+    <string name="app_name">Trilingual Keyboard</string>
 
     <string name="key__phone_pause" comment="Label for the Pause key in the telephone keyboard layout">Pause</string>
     <string name="key__phone_wait" comment="Label for the Wait key in the telephone keyboard layout">Wait</string>
@@ -138,6 +138,10 @@
     <string name="quick_action__one_handed_mode__tooltip">Toggle one-handed mode</string>
     <string name="quick_action__resize_mode" comment="Please mind the limited available space for the quick action strings">Resize</string>
     <string name="quick_action__resize_mode__tooltip">Toggle resize mode</string>
+    <string name="quick_action__split_layout" comment="Please mind the limited available space for the quick action strings">Split</string>
+    <string name="quick_action__split_layout__tooltip">Toggle split keyboard</string>
+    <string name="split_layout__toast_on">Split keyboard on (wide screens only)</string>
+    <string name="split_layout__toast_off">Split keyboard off</string>
     <string name="quick_action__drag_marker" comment="This action is only used as a placeholder in the actions editor drag and drop screen and only visible in debug mode">Drag marker</string>
     <string name="quick_action__drag_marker__tooltip" comment="This action is only used as a placeholder in the actions editor drag and drop screen and only visible in debug mode">Current drag marker position</string>
     <string name="quick_action__noop" comment="Noop=no operation; this action is only used as a placeholder in the actions editor drag and drop screen">None</string>
@@ -161,6 +165,14 @@
     <string name="settings__system_default" comment="General string which is used when a preference has the system default value set">System default</string>
 
     <string name="settings__home__title" comment="Title of the Home screen">Welcome to {app_name}</string>
+    <string name="trilingual__home_title">Setup</string>
+    <string name="trilingual__home_voice_ai">Voice &amp; AI</string>
+    <string name="trilingual__home_voice_ai_summary">API key, speech model, and cleanup model</string>
+    <string name="trilingual__home_typing_modes">Typing modes</string>
+    <string name="trilingual__home_appearance">Appearance</string>
+    <string name="trilingual__home_appearance_summary">Absolute dark by default</string>
+    <string name="trilingual__home_advanced">Advanced</string>
+    <string name="trilingual__home_advanced_summary">Everything else, kept out of the way</string>
     <string name="settings__home__ime_not_enabled" comment="Error message shown in Home fragment when the keyboard is not enabled in the system">{app_name} is not enabled in the system and thus won\'t be available as an input method in the input picker. Click here to resolve this issue.</string>
     <string name="settings__home__ime_not_selected" comment="Warning message shown in Home fragment when the keyboard is not selected as the default keyboard">{app_name} is not selected as the default input method. Click here to resolve this issue.</string>
 
@@ -224,6 +236,8 @@
     <string name="pref__theme__sunset_time__label" comment="Label of the sunset time preference">Sunset time</string>
     <string name="pref__theme__day" comment="Label of the day group (day means light theme)">Day theme</string>
     <string name="pref__theme__night" comment="Label of the night group (night means dark theme)">Night theme</string>
+    <string name="pref__theme__color_by_language__label" comment="Label of the switch that gives every input language its own keyboard color">Color by language</string>
+    <string name="pref__theme__color_by_language__summary" comment="Summary of the color by language switch">Red for English, jade for 國, violet for 粵, amber for 注</string>
     <string name="pref__theme__theme_accent_color__label" comment="Label of accent color preference in Theme">Accent color (Material You)</string>
     <string name="settings__theme_manager__title_manage" comment="Title of the theme manager screen for managing installed and custom themes">Manage installed themes</string>
     <string name="pref__theme__source_assets" comment="Label for the theme source field">{app_name} App Assets</string>
@@ -504,6 +518,12 @@
     <string name="pref__keyboard__group_layout__label" comment="Preference group title">Layout</string>
     <string name="pref__keyboard__landscape_input_ui_mode__label" comment="Preference value">Landscape fullscreen input</string>
     <string name="pref__keyboard__key_spacing__label" comment="Preference title">Key spacing factor</string>
+    <string name="pref__keyboard__split_layout__label" comment="Preference title">Split keyboard on wide screens</string>
+    <string name="pref__keyboard__split_layout__summary" comment="Preference summary">Splits the keyboard in two halves on a foldable\'s inner screen or a tablet. Phones never split</string>
+    <string name="pref__keyboard__split_layout_gap__label" comment="Preference title">Split keyboard gap</string>
+    <string name="pref__keyboard__split_layout_key_spread__label" comment="Preference title">Extra space between split keys</string>
+    <string name="pref__keyboard__split_layout_duplicate_keys__label" comment="Preference title">Duplicate keys on the right half</string>
+    <string name="pref__keyboard__split_layout_duplicate_keys__summary" comment="Preference summary">Adds a copy of the letters next to the gap (t, g and v) to the start of the right half</string>
     <string name="pref__keyboard__group_keypress__label" comment="Preference group title">Key press</string>
     <string name="pref__keyboard__popup_enabled__label" comment="Preference title">Popup Visibility</string>
     <string name="pref__keyboard__popup_enabled__summary" comment="Preference summary">Show popup when you press a key</string>
@@ -518,6 +538,9 @@
     <string name="settings__smartbar__title" comment="Title of Smartbar screen">Smartbar</string>
     <string name="pref__smartbar__enabled__label" comment="Preference title">Enable Smartbar</string>
     <string name="pref__smartbar__enabled__summary" comment="Preference summary">Will show on top of the keyboard</string>
+    <string name="smartbar__show_tools" comment="Label of the three dots that bring the tools back while suggestions are shown">Show the tools</string>
+    <string name="pref__smartbar__two_bars__label" comment="Preference title">Tools, and words while typing</string>
+    <string name="pref__smartbar__two_bars__summary" comment="Preference summary">The words take the place of the tools while you type. Off: the older bar, with the options below</string>
     <string name="pref__smartbar__layout__label" comment="Preference title">Layout</string>
     <string name="pref__smartbar__group_layout_specific__label" comment="Preference group title">Layout-specific options</string>
     <string name="pref__smartbar__flip_toggles__label" comment="Preference title">Flip toggle buttons</string>
@@ -628,6 +651,10 @@
         Settings accent color
     </string>
     <string name="pref__other__settings_language__label" comment="Label of Settings language preference in Other">Settings language</string>
+    <string name="pref__other__typing_log__label">Typing log</string>
+    <string name="pref__other__typing_log__summary">Notes taps, suggestions and typed or dictated text, to improve the keyboard. Kept 7 days on this phone. Never in password or private fields</string>
+    <string name="pref__other__diagnostic_log__label">Diagnostic log</string>
+    <string name="pref__other__diagnostic_log__summary">Notes what dictation and its animations do, to find anything that gets stuck. Kept 14 days on this phone. Never what you type or say</string>
     <string name="pref__other__show_app_icon__label" comment="Label of Show app icon preference in Other">Show app icon in launcher</string>
     <string name="pref__other__show_app_icon__summary_atleast_q" comment="Summary of Show app icon preference in Other for Android 10+">Always enabled on Android 10+ due to restrictions of the system</string>
 
@@ -725,9 +752,11 @@
     <string name="about__website__title" comment="Preference title linking to the marketing website">Website</string>
     <string name="about__repository__title" comment="Preference title">Repository (GitHub)</string>
     <string name="about__repository__summary" comment="Preference summary">Source code, discussions, issues and info</string>
+    <string name="about__based_on_dictate__title" comment="Preference title crediting the project this keyboard is forked from">Based on Dictate Keyboard</string>
+    <string name="about__based_on_dictate__summary" comment="Preference summary crediting the project this keyboard is forked from">By DevEmperor, Apache 2.0. Tap to open it.</string>
     <string name="about__based_on_floris__title" comment="Preference title crediting the upstream project Dictate is forked from">Based on FlorisBoard</string>
-    <string name="about__based_on_floris__summary" comment="Preference summary crediting the upstream project">A fork of FlorisBoard by Patrick Goldinger and contributors, Apache 2.0. Tap to open it.</string>
-    <string name="about__made_by" comment="Personal signature shown under the app name in the About header" translatable="false">Made with ❤️ by DevEmperor\nSoli deo gloria ✝️</string>
+    <string name="about__based_on_floris__summary" comment="Preference summary crediting the upstream project">By Patrick Goldinger and contributors, Apache 2.0. Tap to open it.</string>
+    <string name="about__made_by" comment="Personal signature shown under the app name in the About header" translatable="false">Built on Dictate Keyboard by DevEmperor\nand on FlorisBoard</string>
     <string name="about__feedback__title" comment="Preference title">Feedback &amp; support</string>
     <string name="about__feedback__summary" comment="Preference summary">Send an email with questions, bugs or ideas</string>
     <string name="about__feedback__email" translatable="false">contact@devemperor.net</string>
@@ -741,7 +770,7 @@
     <string name="about__third_party_licenses__title" comment="Preference title">Third-party licenses</string>
     <string name="about__third_party_licenses__summary" comment="Preference summary">Licenses of the third-party libraries included in this app</string>
     <string name="about__data_attributions__title" comment="Preference title for the language-data attributions screen">Language data attributions</string>
-    <string name="about__data_attributions__summary" comment="Preference summary">Attributions for the word and bigram language data (OPUS, Leipzig Corpora)</string>
+    <string name="about__data_attributions__summary" comment="Preference summary">Where the word lists and dictionaries come from</string>
 
     <!-- Setup UI strings -->
     <string name="setup__title" comment="Title of Setup">Welcome!</string>
@@ -768,8 +797,8 @@
 
     <!-- Setup: connect an AI provider (Dictate onboarding for non-technical users) -->
     <string name="setup__provider__title">Connect a free AI service</string>
-    <string name="setup__provider__intro">Dictate turns your speech into text with the help of an online AI service. To use it, you need your own personal key for such a service.</string>
-    <string name="setup__provider__what_is_key">An API key is like a personal password that lets Dictate use the service for you. Creating one is free and takes about two minutes.</string>
+    <string name="setup__provider__intro">Trilingual Keyboard turns your speech into text with the help of an online AI service. To use it, you need your own personal key for such a service.</string>
+    <string name="setup__provider__what_is_key">An API key is like a personal password that lets Trilingual Keyboard use the service for you. Creating one is free and takes about two minutes.</string>
     <string name="setup__provider__recommended">We recommend <b>Groq</b> — it\'s fast and free for everyday dictation.</string>
     <string name="setup__provider__steps_groq">1. Tap the button below to open Groq.\n2. Sign in with Google or your email address.\n3. Tap “Create API Key”, give it any name, and confirm.\n4. Copy the key (it begins with “gsk_”).\n5. Come back here and tap “Paste API key” below.</string>
     <string name="setup__provider__steps_generic">1. Tap the button below to open {provider}.\n2. Create an account if you don\'t have one yet.\n3. Create a new API key and copy it.\n4. Come back here and tap “Paste API key” below.</string>
@@ -788,7 +817,7 @@
     <string name="setup__finish_up__description_p1">{app_name} is ready. Switch to it with the keyboard switcher, tap the microphone, and start speaking.</string>
     <string name="setup__finish_up__description_p2">You can change languages, the AI provider and everything else anytime in the settings. If you ever run into a problem or have an idea, reach out from the about screen!</string>
     <string name="setup__finish_up__add_key_hint">Tip: you haven\'t added an AI key yet. Add one anytime in Settings → Dictate → AI providers to start dictating.</string>
-    <string name="setup__finish_up__finish_btn">Start using Dictate</string>
+    <string name="setup__finish_up__finish_btn">Start using Trilingual Keyboard</string>
     <string name="setup__floating_button__btn" comment="Onboarding button that opens the floating-button settings">Set up the floating button</string>
     <string name="setup__floating_button__title" comment="Title of the optional floating-button onboarding step">Dictate anywhere (optional)</string>
     <string name="setup__floating_button__intro" comment="Explanation on the optional floating-button onboarding step">The floating button puts a small dictation bubble over any app, so you can speak into any text field without switching keyboards.</string>
@@ -838,8 +867,8 @@
     <string name="backup_and_restore__restore__failure">Failed to restore data: {error_message}</string>
 
     <!-- Crash Dialog strings -->
-    <string name="crash_dialog__title" comment="Title of crash dialog">Dictate error report</string>
-    <string name="crash_dialog__description" comment="Description of crash dialog">Sorry for the inconvenience, but Dictate has crashed due to an unexpected error.</string>
+    <string name="crash_dialog__title" comment="Title of crash dialog">Trilingual Keyboard error report</string>
+    <string name="crash_dialog__description" comment="Description of crash dialog">Sorry for the inconvenience, but Trilingual Keyboard has crashed due to an unexpected error.</string>
     <string name="crash_dialog__report_instructions" comment="Issue tracker report instructions for the crash dialog. The %s placeholder is the name of the crash report template and always in English/LTR.">If you wish to report this error, first check out the issue tracker on GitHub if your crash has not already been reported.\nIf it hasn\'t, copy the generated crash log and open a new issue. Use the \"%s\" template and fill out the description, the steps to reproduce, and paste the generated crash log at the end. This helps in making Dictate better and more stable for everyone. Thank you!</string>
     <string name="crash_dialog__bug_report_template" comment="Name of the template to use in the GitHub issue tracker (is always in English)" translatable="false">Crash report</string>
     <string name="crash_dialog__copy_to_clipboard" comment="Label of Copy to clipboard button in crash dialog">Copy to system clipboard</string>
@@ -847,10 +876,10 @@
     <string name="crash_dialog__copy_to_clipboard_failure" comment="Label of Copy to clipboard failure message in crash dialog">Cannot copy to system clipboard: Clipboard manager instance not found</string>
     <string name="crash_dialog__open_issue_tracker" comment="Label of Open issue tracker button in crash dialog">Open issue tracker (github.com)</string>
     <string name="crash_dialog__close" comment="Label of Close button in crash dialog">Close</string>
-    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Dictate error reports</string>
-    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Dictate has stopped working…</string>
+    <string name="crash_notification_channel__title" comment="Title of crash notification channel">Trilingual Keyboard error reports</string>
+    <string name="crash_once_notification__title" comment="Title of the notification for a single crash">Trilingual Keyboard has stopped working…</string>
     <string name="crash_once_notification__body" comment="Body of the notification for a single crash">Tap to view error details</string>
-    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Dictate seems to stop working repeatedly…</string>
+    <string name="crash_multiple_notification__title" comment="Title of the notification for consecutive crashes">Trilingual Keyboard seems to stop working repeatedly…</string>
     <string name="crash_multiple_notification__body" comment="Body of the notification for consecutive crashes">Falling back to previous keyboard to stop infinite crash loop. Tap to view error details</string>
 
 
@@ -876,6 +905,7 @@
     <string name="clip__paste_item">Paste</string>
     <string name="clip__back_to_text_input">Back to text input</string>
     <string name="clip__cant_paste">This app doesn\'t allow pasting this content.</string>
+    <string name="clip__media_copied_to_clipboard" comment="Toast when the app refuses an image or video from the clipboard history and it is copied to the system clipboard instead">This app does not accept images from the keyboard — copied to clipboard, long-press to paste</string>
     <string name="clipboard__cleared_primary_clip">Cleared primary clip</string>
     <string name="clipboard__cleared_history">Cleared history</string>
     <string name="clipboard__cleared_full_history">Cleared full history</string>
@@ -1335,9 +1365,9 @@
     <!-- Strings for the Dictate AI voice features (panel, settings, onboarding). -->
 
     <!-- Dictate floating button / accessibility service (issue #88) -->
-    <string name="dictate__accessibility_service_label" comment="Name of the Dictate accessibility service, shown in the system accessibility settings list">Dictate floating button</string>
+    <string name="dictate__accessibility_service_label" comment="Name of the Dictate accessibility service, shown in the system accessibility settings list">Trilingual Keyboard floating button</string>
     <string name="dictate__accessibility_service_summary" comment="Short one-line summary of the accessibility service in the system settings">Show a floating button to dictate into any text field.</string>
-    <string name="dictate__accessibility_service_description" comment="Full disclosure shown in the system accessibility settings explaining what the service does and why">Dictate uses this service to power the floating dictation button. When enabled, it detects when a text field is focused in any app — so the button can appear — and inserts your transcribed speech into that field. Dictate only reads the focused field to place your text at the cursor; it does not collect, store or share other screen content.</string>
+    <string name="dictate__accessibility_service_description" comment="Full disclosure shown in the system accessibility settings explaining what the service does and why">Trilingual Keyboard uses this service to power the floating dictation button. When enabled, it detects when a text field is focused in any app — so the button can appear — and inserts your transcribed speech into that field. Trilingual Keyboard only reads the focused field to place your text at the cursor; it does not collect, store or share other screen content.</string>
     <string name="dictate__overlay_notification_channel" comment="Name of the notification channel for the floating-button recording notification">Floating dictation button</string>
     <string name="dictate__overlay_notification_recording" comment="Text of the ongoing notification shown while the floating button is recording">Recording — tap the floating button to transcribe</string>
     <string name="dictate__overlay_notification_working" comment="Text shown in the notification while the floating-button dictation is being transcribed">Transcribing…</string>
@@ -1349,7 +1379,7 @@
     <string name="dictate__floating_button_service_enabled" comment="Status when the accessibility service is on">Enabled · tap to open system settings</string>
     <string name="dictate__floating_button_service_disabled" comment="Status when the accessibility service is off">Not enabled yet · tap to set up</string>
     <string name="dictate__floating_button_disclosure_title" comment="Title of the prominent-disclosure dialog before enabling the accessibility service">Enable the floating button</string>
-    <string name="dictate__floating_button_disclosure_message" comment="Prominent disclosure shown before sending the user to the accessibility settings">To show the floating button, Dictate needs the accessibility service. It detects when a text field is focused in any app — so the button can appear — and inserts your transcribed speech into that field. Dictate only reads the focused field to place your text; it does not collect, store or share other screen content.\n\nOn the next screen, find “Dictate floating button” and turn it on.</string>
+    <string name="dictate__floating_button_disclosure_message" comment="Prominent disclosure shown before sending the user to the accessibility settings">To show the floating button, Trilingual Keyboard needs the accessibility service. It detects when a text field is focused in any app — so the button can appear — and inserts your transcribed speech into that field. Trilingual Keyboard only reads the focused field to place your text; it does not collect, store or share other screen content.\n\nOn the next screen, find “Trilingual Keyboard floating button” and turn it on.</string>
     <string name="dictate__floating_button_disclosure_continue" comment="Confirm button that opens the system accessibility settings">Open settings</string>
     <string name="dictate__floating_button_mic_title" comment="Row to grant the microphone permission for the floating button">Microphone access</string>
     <string name="dictate__floating_button_mic_summary" comment="Summary of the microphone row when the permission is missing">Required to record your voice · tap to grant</string>
@@ -1441,6 +1471,8 @@
     <string name="dictate__legacy_layout_off_label" comment="Classic layout option: keep the modern keyboard">Off (modern keyboard)</string>
     <string name="dictate__legacy_layout_locked_label" comment="Classic layout option: only the classic dictation UI">Classic layout only</string>
     <string name="dictate__legacy_layout_swipe_label" comment="Classic layout option: classic UI with a swipe to the modern keyboard">Classic layout, swipe for keyboard</string>
+    <string name="dictate__legacy_swipe_opens_on_keyboard_title" comment="Setting (swipe mode): open on the typing keyboard instead of the recorder">Open on the keyboard</string>
+    <string name="dictate__legacy_swipe_opens_on_keyboard_summary" comment="Summary for the open-on-keyboard setting">Opens on the typing keys; swipe sideways for the recorder. Off: opens on the recorder.</string>
     <string name="dictate__prompts_layout_title" comment="Setting: how the rewording prompt chips are shown on the keyboard">Prompt layout</string>
     <string name="dictate__prompts_layout_panel_label">Separate panel</string>
     <string name="dictate__prompts_layout_panel_description">Open the prompts in their own panel via the magic-wand button.</string>
@@ -1488,6 +1520,7 @@
     <string name="dictate__audio_saved" comment="Toast after saving a failed recording; %s is the file name">Audio saved to Downloads/Dictate: %s</string>
     <string name="dictate__audio_save_failed" comment="Toast when saving a failed recording did not work">Couldn\'t save the audio</string>
     <string name="dictate__action_dismiss" comment="Content description for the button that dismisses the resend error">Dismiss</string>
+    <string name="dictate__stopped_recording_kept" comment="Shown after the user stopped a dictation that was still being transcribed or reworded. The recording is kept, with buttons beside it to send it again or drop it. Kept short for the single-line Smartbar.">Stopped, recording kept</string>
     <string name="dictate__interrupted_recording" comment="Smartbar chip shown when the keyboard was closed mid-recording; {time} is the captured length like 0:42. Kept short for the single-line Smartbar.">Interrupted ({time})</string>
     <string name="dictate__action_continue_recording" comment="Content description for the button that resumes recording on top of an interrupted recording">Continue recording</string>
     <string name="dictate__action_yes" comment="Content description for the accept button of the rate/donate nudge">Yes</string>
@@ -1496,7 +1529,7 @@
     <string name="dictate__promo_donate_message" comment="Smartbar nudge asking the user to donate after enough usage. Kept short to fit the single-line Smartbar.">Support Dictate?</string>
     <string name="dictate__promo_rate_action" comment="Label of the accent pill button that opens the Play Store to rate the app">Rate</string>
     <string name="dictate__promo_donate_action" comment="Label of the accent pill button that opens PayPal to donate">Donate</string>
-    <string name="dictate__promo_changelog_message" comment="Smartbar nudge shown after an app update. Kept short to fit the single-line Smartbar.">Dictate was updated</string>
+    <string name="dictate__promo_changelog_message" comment="Smartbar nudge shown after an app update. Kept short to fit the single-line Smartbar.">Trilingual Keyboard was updated</string>
     <string name="dictate__promo_changelog_action" comment="Short label of the accent pill button that opens the app's What's new changelog dialog. Must stay short to fit the single-line Smartbar.">Details</string>
     <string name="dictate__promo_floating_button_message" comment="Smartbar spotlight message introducing the floating dictation button. Keep short for one line.">New: dictate in any app</string>
     <string name="dictate__promo_floating_button_action" comment="Short label of the accent pill button that opens the floating-button settings. Must stay short to fit the single-line Smartbar.">Try it</string>
@@ -1539,9 +1572,13 @@
     <string name="dictate__providers_add_custom_summary" comment="Summary under the add-custom-server button">Any OpenAI-compatible endpoint</string>
     <string name="dictate__providers_custom_title" comment="Dialog title when editing a custom endpoint">Custom server</string>
     <string name="dictate__providers_field_name" comment="Label for the custom endpoint display name field">Name</string>
-    <string name="dictate__providers_field_transcription_model" comment="Label for the transcription model field in the provider editor">Transcription model</string>
-    <string name="dictate__providers_field_transcription_rewording_model" comment="Label for the model field when single-call is on, where one model does transcription and rewording">Transcription &amp; rewording model</string>
-    <string name="dictate__providers_field_chat_model" comment="Label for the chat/rewording model field in the provider editor">Rewording model</string>
+    <string name="dictate__providers_field_transcription_model" comment="Label for the transcription model field in the provider editor">Speech-to-text model (audio)</string>
+    <string name="dictate__providers_field_transcription_rewording_model" comment="Label for the model field when single-call is on, where one audio-input chat model does transcription and cleanup">Audio model (single call)</string>
+    <string name="dictate__providers_field_chat_model" comment="Label for the chat/rewording model field in the provider editor">Cleanup model (text)</string>
+    <string name="dictate__providers_field_realtime_model" comment="Label for the real-time streaming model picker">Real-time model</string>
+    <string name="dictate__providers_realtime_model_default" comment="Marks the provider's default real-time model in the picker">Default</string>
+    <string name="dictate__providers_model_retiring" comment="Shown under a model field when OpenAI is switching that model off">OpenAI retires {model} ({date}). {replacement} is sent instead; pick it here to make that your choice.</string>
+    <string name="dictate__providers_model_not_stt" comment="Error shown when a text-only model is placed in the speech-to-text model field">This model cannot transcribe audio. Choose a speech-to-text model such as Qwen3 ASR Flash.</string>
     <string name="dictate__providers_single_call_title" comment="Toggle: send audio directly to a multimodal chat model in one call">Single-call multimodal</string>
     <string name="dictate__providers_single_call_summary" comment="Short summary for the single-call multimodal toggle">One audio-capable model transcribes and formats in a single request.</string>
     <string name="dictate__providers_single_call_pick_audio" comment="Hint shown when single-call is on but the chosen transcription model does not accept audio">Pick an audio-capable model (marked 🎤 in the model list).</string>
@@ -1581,7 +1618,11 @@
     <string name="dictate__trust_user_certs_summary" comment="Summary explaining the user-installed CA trust setting">Trust CA certificates you installed, for self-hosted endpoints behind a private CA.</string>
 
     <!-- Dictate model picker -->
+    <string name="dictate__model_menu_voice" comment="Title of the short model list opened from the keyboard, and the name of its button">Voice to text</string>
+    <string name="dictate__model_menu_rewording" comment="Title of the short model list opened from the keyboard, and the name of its button">Rewording</string>
+    <string name="dictate__model_menu_more" comment="Last line of the short model list, opens the provider settings">More models…</string>
     <string name="dictate__model_picker_title" comment="Title of the model picker dialog">Choose a model</string>
+    <string name="dictate__model_picker_browse" comment="Button that opens the searchable model catalog">Browse models</string>
     <string name="dictate__model_picker_search" comment="Hint for the model search / free-text field">Search or type a model id</string>
     <string name="dictate__model_picker_loading" comment="Status while fetching the model catalog">Loading models…</string>
     <string name="dictate__model_picker_count" comment="Status showing how many models match. {count} is a number.">{count} models</string>
@@ -1670,7 +1711,7 @@
     <!-- Dictate language selection -->
     <string name="dictate__languages_group" comment="Group title for dictation language settings (no longer a hub group; the languages row now lives under the Transcription group)">Languages</string>
     <string name="dictate__languages_title" comment="Setting: pick which dictation languages to cycle through">Transcription languages</string>
-    <string name="dictate__languages_summary" comment="Explanation on the language picker screen">Pick the languages you dictate in. Switch between them quickly from the recording bar.</string>
+    <string name="dictate__languages_summary" comment="Explanation on the language picker screen">Pick the languages you dictate in. With “Detect automatically” active you can mix them all. If you make a single one active, only that one is expected.</string>
     <string name="dictate__language_detect" comment="Language option: let the model auto-detect the spoken language">Detect automatically</string>
     <string name="dictate__languages_active_title" comment="Row/dialog title to pick the currently active transcription language">Active language</string>
 
@@ -1774,7 +1815,7 @@
     <string name="dictate__stats_reset_confirm_title" comment="Reset-statistics confirmation dialog title">Reset statistics?</string>
     <string name="dictate__stats_reset_confirm_msg" comment="Reset-statistics confirmation dialog message">This permanently clears all your dictation statistics and can\'t be undone.</string>
     <string name="dictate__stats_share" comment="Button to share your statistics">Share</string>
-    <string name="dictate__stats_share_text" comment="Shared text; %1$s time saved, %2$s dictations, %3$s words">I’ve saved %1$s with Dictate — %2$s dictations, %3$s words. 🎤</string>
+    <string name="dictate__stats_share_text" comment="Shared text; %1$s time saved, %2$s dictations, %3$s words">I’ve saved %1$s with Trilingual Keyboard — %2$s dictations, %3$s words. 🎤</string>
     <string name="dictate__stats_view" comment="Button that opens the statistics screen">View statistics</string>
     <string name="dictate__stats_milestones_title" comment="Toggle title for one-time milestone celebrations">Milestone celebrations</string>
     <string name="dictate__stats_milestones_summary" comment="Toggle summary for milestone celebrations">Celebrate once when you reach a saved-time or dictation milestone</string>
@@ -1906,4 +1947,14 @@
     <string name="changelog__v4_2_0" comment="What's-new text for the 4.2.0 release. One change per line.">• NEW: Floating dictation button — dictate straight into any app, even when another keyboard is active. Pick from three styles (Pill, Ring, Orb), watch a live waveform while you speak, drag it anywhere with edge-snapping, set its color and size, and long-press to reword. Turn it on in Settings ▸ Dictate ▸ Floating button.\n• NEW: Google Gemini — bring your own AI Studio API key for both transcription and rewording.\n• Prompts now appear in an always-on row above the keys by default.\n• More reliable text insertion across apps, including browsers and other keyboards.</string>
     <string name="changelog__v4_1_1" comment="What's-new text for the 4.1.1 release. One change per line.">• Fix: the accent color could appear green on some devices — keys and buttons are back to the Dictate blue.</string>
 
+    <!-- Trilingual profile learning sync -->
+
+    <string name="trilingual__typing_modes_title">Typing modes</string>
+    <string name="trilingual__typing_modes_intro">Choose the mode buttons shown on the keyboard. Presets are only a shortcut; you can customize them below.</string>
+    <string name="trilingual__typing_modes_preset_pinyin">EN · 國 · 粵</string>
+    <string name="trilingual__typing_modes_preset_zhuyin">EN · 注</string>
+    <string name="trilingual__typing_modes_zhuyin_summary">Standard Taiwanese 大千 layout</string>
+    <string name="trilingual__corner_quotes_title">Chinese corner quotes 「」</string>
+    <string name="trilingual__corner_quotes_summary">Under 國, 粵 and 注, a typed \" becomes 「 or 」, and quoted Chinese in dictation does too.</string>
+    <string name="trilingual__typing_modes_learning_note">國 and 注 share what the keyboard learns from you. 粵 keeps its own. All of it stays on this phone.</string>
 </resources>

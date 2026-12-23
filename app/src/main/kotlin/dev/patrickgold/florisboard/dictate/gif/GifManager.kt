@@ -39,6 +39,23 @@ object GifManager {
         customerIdProvider = { prefs.gif.customerId.get() },
     )
 
+    private val firstPages = GifPageCache()
+
+    /** First page of [query] (blank = trending) if it was fetched recently, without touching the network. */
+    fun cachedFirstPage(query: String): GifPage? = firstPages[prefs.gif.klipyApiKey.get(), query]
+
+    /**
+     * First page of [query] (blank = trending), from the cache if possible: KLIPY allows a key in testing
+     * mode 100 calls an hour, and search-as-you-type would spend them quickly. Throws like [GifProvider].
+     */
+    suspend fun firstPage(query: String): GifPage = cachedFirstPage(query) ?: page(query, 1).also {
+        firstPages[prefs.gif.klipyApiKey.get(), query] = it
+    }
+
+    /** Page [page] of [query] (blank = trending). Throws like [GifProvider]. */
+    suspend fun page(query: String, page: Int): GifPage =
+        if (query.isBlank()) provider.trending(page) else provider.search(query, page)
+
     private val downloadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .callTimeout(30, TimeUnit.SECONDS)

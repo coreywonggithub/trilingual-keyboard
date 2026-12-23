@@ -78,8 +78,7 @@ class ImeDictationSink(context: Context) : DictationSink {
     private val editorInstance by appContext.editorInstance()
 
     override fun commitText(text: String): Boolean {
-        editorInstance.commitText(text)
-        return true // the keyboard writes through its own InputConnection; this never silently no-ops
+        return editorInstance.commitExternalText(text)
     }
 
     override fun selectedText(): String = editorInstance.activeContent.selectedText
@@ -112,7 +111,12 @@ class ImeDictationSink(context: Context) : DictationSink {
     override fun commitDictationFinal(finalText: String, prevText: String) {
         // Atomic swap of the streamed preview for the finished/reworded text (keeps the common prefix,
         // replaces only the divergent tail in one batch → no character-by-character flicker).
-        if (prevText == finalText) return
+        if (prevText == finalText) {
+            // Equality is still a state transition: the preview must stop being composition before
+            // the next English/Pinyin key. Skipping this caused field-scoped suggestion failures.
+            editorInstance.finishExternalTextCommit()
+            return
+        }
         val cp = prevText.commonPrefixWith(finalText).length
         editorInstance.replaceDictationTail(prevText.length - cp, finalText.substring(cp))
     }
@@ -136,7 +140,7 @@ class ImeDictationSink(context: Context) : DictationSink {
         if (deleteLen == 0) {
             // Pure append (the common streaming case): editor-consistent raw commit (no phantom/auto space
             // so the field stays byte-identical to what we tracked), no composing-region collision.
-            editorInstance.commitTextRaw(new.substring(cp))
+            editorInstance.commitDictationPreviewText(new.substring(cp))
         } else {
             // A revision (provider rewrote the tail): replace it in one atomic batch, never per-character.
             editorInstance.replaceDictationTail(deleteLen, new.substring(cp))

@@ -17,7 +17,8 @@
 package dev.patrickgold.florisboard.ime.nlp
 
 import android.content.Context
-import android.os.SystemClock
+import android.os.Looper
+import android.util.Log
 import android.util.LruCache
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.clipboardManager
@@ -25,11 +26,14 @@ import dev.patrickgold.florisboard.editorInstance
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardItem
 import dev.patrickgold.florisboard.ime.clipboard.provider.ItemType
 import dev.patrickgold.florisboard.ime.core.Subtype
+import dev.patrickgold.florisboard.ime.core.InputProfile
 import dev.patrickgold.florisboard.ime.editor.EditorContent
 import dev.patrickgold.florisboard.ime.editor.EditorRange
 import dev.patrickgold.florisboard.ime.media.emoji.EmojiSuggestionProvider
 import dev.patrickgold.florisboard.ime.nlp.han.HanShapeBasedLanguageProvider
 import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
+import dev.patrickgold.florisboard.ime.text.keyboard.TypingTelemetry
+import dev.patrickgold.florisboard.ime.nlp.pinyin.TrilingualPinyinProvider
 import dev.patrickgold.florisboard.keyboardManager
 import dev.patrickgold.florisboard.lib.util.NetworkUtils
 import dev.patrickgold.florisboard.subtypeManager
@@ -41,11 +45,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.florisboard.lib.kotlin.guardedByLock
 import org.florisboard.lib.kotlin.collectLatestIn
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.properties.Delegates
 
 private const val BLANK_STR_PATTERN = "^\\s*$"
@@ -66,13 +71,25 @@ class NlpManager(context: Context) {
         mapOf(
             LatinLanguageProvider.ProviderId to ProviderInstanceWrapper(LatinLanguageProvider(context)),
             HanShapeBasedLanguageProvider.ProviderId to ProviderInstanceWrapper(HanShapeBasedLanguageProvider(context)),
+            TrilingualPinyinProvider.ProviderId to ProviderInstanceWrapper(TrilingualPinyinProvider(context)),
         )
     }
     // lock unnecessary because values constant
     private val providersForceSuggestionOn = mutableMapOf<String, Boolean>()
+    // Keeps successive preloads one at a time, as holding the providers lock across them used to.
+    private val preloadGuard = Mutex()
+
+    private data class InternalSuggestions(
+        val requestedAt: Long,
+        val composingText: String,
+        val candidates: List<SuggestionCandidate>,
+    )
 
     private val internalSuggestionsGuard = Mutex()
-    private var internalSuggestions by Delegates.observable(SystemClock.uptimeMillis() to listOf<SuggestionCandidate>()) { _, _, _ ->
+    private val suggestionRequestSequence = AtomicLong(0L)
+    private var internalSuggestions by Delegates.observable(
+        InternalSuggestions(0L, "", emptyList()),
+    ) { _, _, _ ->
         scope.launch { assembleCandidates() }
     }
 
@@ -83,6 +100,8 @@ class NlpManager(context: Context) {
         private set(v) {
             _activeCandidatesFlow.value = v
         }
+    @Volatile
+    private var activeCandidateComposingText = ""
 
     val debugOverlaySuggestionsInfos = LruCache<Long, Pair<String, SpellingResult>>(10)
     var debugOverlayVersion = MutableStateFlow(0)
@@ -126,24 +145,45 @@ class NlpManager(context: Context) {
     }
 
     private suspend fun getSpellingProvider(subtype: Subtype): SpellingProvider {
-        return providers.withLock { it[subtype.nlpProviders.spelling] }?.provider as? SpellingProvider
-            ?: FallbackNlpProvider
+        val wrapper = providers.withLock { it[subtype.nlpProviders.spelling] } ?: return FallbackNlpProvider
+        wrapper.createIfNecessaryNotingWait()
+        return wrapper.provider as? SpellingProvider ?: FallbackNlpProvider
     }
 
     private suspend fun getSuggestionProvider(subtype: Subtype): SuggestionProvider {
-        return providers.withLock { it[subtype.nlpProviders.suggestion] }?.provider as? SuggestionProvider
-            ?: FallbackNlpProvider
+        val wrapper = providers.withLock { it[subtype.nlpProviders.suggestion] } ?: return FallbackNlpProvider
+        wrapper.createIfNecessaryNotingWait()
+        return wrapper.provider as? SuggestionProvider ?: FallbackNlpProvider
+    }
+
+    /**
+     * The suggestion provider for [subtype] and whether it has finished loading, without waiting for it: for
+     * callers on the main thread, which must not stall the keys while the dictionaries load.
+     */
+    private suspend fun peekSuggestionProvider(subtype: Subtype): Pair<SuggestionProvider, Boolean> {
+        val wrapper = providers.withLock { it[subtype.nlpProviders.suggestion] } ?: return FallbackNlpProvider to true
+        val provider = wrapper.provider as? SuggestionProvider ?: return FallbackNlpProvider to true
+        return provider to wrapper.isAlive
     }
 
     fun preload(subtype: Subtype) {
         scope.launch {
             emojiSuggestionProvider.preload(subtype)
-            providers.withLock { providers ->
-                subtype.nlpProviders.forEach { _, providerId ->
-                    providers[providerId]?.let { provider ->
-                        provider.createIfNecessary()
-                        provider.preload(subtype)
-                    }
+            // Look the wrappers up under the providers lock, but load them outside it. Building the Chinese
+            // engine takes seconds on a cold start, and the key path takes the same lock (getSuggestionProvider,
+            // via determineLocalComposing inside runBlocking on the main thread): holding it here froze the
+            // first key presses until every dictionary was built.
+            val wrappers = providers.withLock { providers ->
+                buildList {
+                    subtype.nlpProviders.forEach { _, providerId -> providers[providerId]?.let { add(it) } }
+                }
+            }.distinct()
+            preloadGuard.withLock {
+                for (wrapper in wrappers) {
+                    val start = System.nanoTime()
+                    wrapper.createIfNecessary()
+                    wrapper.preload(subtype)
+                    Log.i(STARTUP_LOG_TAG, "${wrapper.provider.providerId} ready in ${elapsedMs(start)} ms")
                 }
             }
         }
@@ -174,16 +214,20 @@ class NlpManager(context: Context) {
     suspend fun determineLocalComposing(
         textBeforeSelection: CharSequence, breakIterators: BreakIteratorGroup, localLastCommitPosition: Int
     ): EditorRange {
-        return getSuggestionProvider(subtypeManager.activeSubtype).determineLocalComposing(
-            subtypeManager.activeSubtype, textBeforeSelection, breakIterators, localLastCommitPosition
-        )
+        val subtype = subtypeManager.activeSubtype
+        // Runs for every edit, inside runBlocking on the main thread. A provider whose composing rule needs
+        // none of its loaded data (Latin, the trilingual engine) answers at once, even while still loading.
+        val (provider, loaded) = peekSuggestionProvider(subtype)
+        val ready = if (loaded || provider.determinesComposingWithoutLoading) provider else getSuggestionProvider(subtype)
+        return ready.determineLocalComposing(subtype, textBeforeSelection, breakIterators, localLastCommitPosition)
     }
 
     fun providerForcesSuggestionOn(subtype: Subtype): Boolean {
         // Using a cache because I have no idea how fast the runBlocking is
         return providersForceSuggestionOn.getOrPut(subtype.nlpProviders.suggestion) {
             runBlocking {
-                getSuggestionProvider(subtype).forcesSuggestionOn
+                // A constant of the provider class: no need to wait for it to load.
+                peekSuggestionProvider(subtype).first.forcesSuggestionOn
             }
         }
     }
@@ -204,7 +248,7 @@ class NlpManager(context: Context) {
             holdNextSuggest = false
             return
         }
-        val reqTime = SystemClock.uptimeMillis()
+        val reqTime = suggestionRequestSequence.incrementAndGet()
         scope.launch {
             val emojiSuggestions = when {
                 prefs.emoji.suggestionEnabled.get() -> {
@@ -226,40 +270,84 @@ class NlpManager(context: Context) {
                     getSuggestionProvider(subtype).suggest(
                         subtype = subtype,
                         content = content,
-                        maxCandidateCount = 8,
+                        // Chinese needs enough results for the full-width row and expandable grid.
+                        // Latin stays deliberately compact so its Smartbar behaviour is unchanged.
+                        maxCandidateCount = if (InputProfile.from(subtype)?.usesChineseConversion == true) 80 else 8,
                         allowPossiblyOffensive = true,
                         isPrivateSession = keyboardManager.activeState.isIncognitoMode,
                     )
                 }
             }
             internalSuggestionsGuard.withLock {
-                if (internalSuggestions.first < reqTime) {
-                    internalSuggestions = reqTime to buildList {
-                        addAll(emojiSuggestions)
-                        addAll(suggestions)
-                    }
+                if (internalSuggestions.requestedAt < reqTime) {
+                    internalSuggestions = InternalSuggestions(
+                        requestedAt = reqTime,
+                        composingText = content.composingText,
+                        candidates = buildList {
+                            addAll(emojiSuggestions)
+                            addAll(suggestions)
+                        },
+                    )
                 }
             }
         }
     }
 
     fun suggestDirectly(suggestions: List<SuggestionCandidate>, holdNext: Boolean = false) {
-        val reqTime = SystemClock.uptimeMillis()
+        val reqTime = suggestionRequestSequence.incrementAndGet()
         holdNextSuggest = holdNext
         runBlocking {
-            internalSuggestions = reqTime to suggestions
+            internalSuggestions = InternalSuggestions(
+                requestedAt = reqTime,
+                composingText = editorInstance.activeContent.composingText,
+                candidates = suggestions,
+            )
         }
     }
 
     fun clearSuggestions() {
-        val reqTime = SystemClock.uptimeMillis()
+        val reqTime = suggestionRequestSequence.incrementAndGet()
         runBlocking {
-            internalSuggestions = reqTime to emptyList()
+            internalSuggestions = InternalSuggestions(reqTime, "", emptyList())
         }
     }
 
     fun getAutoCommitCandidate(): SuggestionCandidate? {
         return activeCandidates.firstOrNull { it.isEligibleForAutoCommit }
+    }
+
+    /**
+     * Returns the already-rendered auto-commit candidate, or performs one final provider lookup when
+     * rapid typing reaches a separator before the asynchronous Smartbar request has completed. The
+     * fallback runs off the IME thread; runBlocking only holds the separator event until that bounded
+     * local dictionary lookup returns, preventing a stale candidate strip from silently losing a fix.
+     */
+    fun getAutoCommitCandidateFor(subtype: Subtype, content: EditorContent): SuggestionCandidate? {
+        if (activeCandidateComposingText == content.composingText) {
+            getAutoCommitCandidate()?.let { return it }
+        }
+        if (content.composingText.isEmpty()) return null
+        if (InputProfile.from(subtype) == InputProfile.ENGLISH &&
+            (!prefs.suggestion.enabled.get() || !prefs.suggestion.autoCorrect.get())) {
+            return null
+        }
+        // Outside Chinese, never hold a separator for a dictionary still loading: the word just goes
+        // uncorrected. Chinese waits, because the separator commits the conversion itself.
+        if (InputProfile.from(subtype)?.usesChineseConversion != true &&
+            !runBlocking { peekSuggestionProvider(subtype).second }) {
+            return null
+        }
+        return runBlocking {
+            withContext(Dispatchers.Default) {
+                getSuggestionProvider(subtype).suggest(
+                    subtype = subtype,
+                    content = content,
+                    maxCandidateCount = if (InputProfile.from(subtype)?.usesChineseConversion == true) 80 else 8,
+                    allowPossiblyOffensive = true,
+                    isPrivateSession = keyboardManager.activeState.isIncognitoMode,
+                ).firstOrNull { it.isEligibleForAutoCommit }
+            }
+        }
     }
 
     fun removeSuggestion(subtype: Subtype, candidate: SuggestionCandidate): Boolean {
@@ -281,12 +369,22 @@ class NlpManager(context: Context) {
         return runBlocking { getSuggestionProvider(subtype).getListOfWords(subtype) }
     }
 
+    /**
+     * The glide word list, or null while the provider is still loading. Glide asks for it while the keyboard
+     * composes on the main thread, so it must not wait; the caller asks again on a later layout pass.
+     */
+    fun getListOfWordsIfLoaded(subtype: Subtype): List<String>? = runBlocking {
+        val (provider, loaded) = peekSuggestionProvider(subtype)
+        if (loaded) provider.getListOfWords(subtype) else null
+    }
+
     fun getFrequencyForWord(subtype: Subtype, word: String): Double {
         return runBlocking { getSuggestionProvider(subtype).getFrequencyForWord(subtype, word) }
     }
 
     private fun assembleCandidates() {
         runBlocking {
+            var composingText = ""
             val candidates = when {
                 isSuggestionOn() -> {
                     clipboardSuggestionProvider.suggest(
@@ -298,7 +396,8 @@ class NlpManager(context: Context) {
                     ).ifEmpty {
                         buildList {
                             internalSuggestionsGuard.withLock {
-                                addAll(internalSuggestions.second)
+                                composingText = internalSuggestions.composingText
+                                addAll(internalSuggestions.candidates)
                             }
                         }
                     }
@@ -306,6 +405,12 @@ class NlpManager(context: Context) {
                 else -> emptyList()
             }
             activeCandidates = candidates
+            TypingTelemetry.candidateRow(
+                composingText,
+                candidates.map { it.text.toString() },
+                InputProfile.from(subtypeManager.activeSubtype)?.name.orEmpty(),
+            )
+            activeCandidateComposingText = composingText
             autoExpandCollapseSmartbarActions(candidates, NlpInlineAutofill.suggestions.value)
         }
     }
@@ -348,18 +453,42 @@ class NlpManager(context: Context) {
     }
 
     private class ProviderInstanceWrapper(val provider: NlpProvider) {
-        private var isInstanceAlive = AtomicBoolean(false)
+        private val lifecycleGuard = Mutex()
+        @Volatile
+        private var isInstanceAlive = false
 
-        suspend fun createIfNecessary() {
-            if (!isInstanceAlive.getAndSet(true)) provider.create()
+        /** True once [create][NlpProvider.create] has finished. */
+        val isAlive: Boolean
+            get() = isInstanceAlive
+
+        /** [createIfNecessary], logging how long the main thread waited for it, if it had to. */
+        suspend fun createIfNecessaryNotingWait() {
+            if (isInstanceAlive) return
+            val start = System.nanoTime()
+            createIfNecessary()
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                Log.w(STARTUP_LOG_TAG, "main thread waited ${elapsedMs(start)} ms for ${provider.providerId}")
+            }
+        }
+
+        suspend fun createIfNecessary() = lifecycleGuard.withLock {
+            // Mark alive only after creation succeeds. A concurrent first suggestion now waits for the
+            // lexicon load instead of observing the old premature `true` flag and an empty provider.
+            if (!isInstanceAlive) {
+                provider.create()
+                isInstanceAlive = true
+            }
         }
 
         suspend fun preload(subtype: Subtype) {
             provider.preload(subtype)
         }
 
-        suspend fun destroyIfNecessary() {
-            if (isInstanceAlive.getAndSet(true)) provider.destroy()
+        suspend fun destroyIfNecessary() = lifecycleGuard.withLock {
+            if (isInstanceAlive) {
+                provider.destroy()
+                isInstanceAlive = false
+            }
         }
     }
 
@@ -470,3 +599,8 @@ class NlpManager(context: Context) {
             }
     }
 }
+
+/** Logcat tag for keyboard start-up timings: `adb logcat -s KbStartup`. */
+internal const val STARTUP_LOG_TAG = "KbStartup"
+
+internal fun elapsedMs(startNanos: Long): Long = (System.nanoTime() - startNanos) / 1_000_000

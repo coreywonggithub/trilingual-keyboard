@@ -48,7 +48,7 @@ import org.florisboard.lib.compose.florisScrollbar
 import org.florisboard.lib.compose.stringRes
 
 /**
- * Lets the user pick which dictation languages appear in the recording bar's quick cycle. Selection
+ * Lets the user pick the dictation languages to expect, and make a single one active. Selection
  * is stored comma-separated in [prefs.dictate.inputLanguages]; catalog order is preserved and at
  * least one language always stays selected.
  */
@@ -66,9 +66,7 @@ fun DictateLanguagesScreen() = FlorisScreen {
         val selectedCodes = remember(selectionRaw) {
             DictateLanguages.parseSelection(selectionRaw).map { it.code }.toSet()
         }
-        // The currently active language (what the recording bar's globe cycles and what is sent to the
-        // model). Selectable here too, so floating-button-only users can change it without the keyboard
-        // (issue #174 follow-up).
+        // The currently active language, sent to the model. "Detect" sends all the picked ones instead.
         val activeCode by prefs.dictate.activeInputLanguage.collectAsState()
         val enabledLanguages = remember(selectedCodes) { DictateLanguages.all.filter { it.code in selectedCodes } }
         var showActivePicker by remember { mutableStateOf(false) }
@@ -101,7 +99,7 @@ fun DictateLanguagesScreen() = FlorisScreen {
                 text = stringRes(R.string.dictate__languages_summary),
                 color = LocalContentColor.current.copy(alpha = 0.7f),
             )
-            // Directly pick the active language (mirrors the recording-bar globe).
+            // Pick the active language.
             JetPrefListItem(
                 modifier = Modifier.clickable { showActivePicker = true },
                 icon = { Icon(Icons.Default.Language, contentDescription = null) },

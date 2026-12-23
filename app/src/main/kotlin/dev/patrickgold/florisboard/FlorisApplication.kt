@@ -31,6 +31,7 @@ import dev.patrickgold.florisboard.dictate.data.prefs.DictateLegacyMigrator
 import dev.patrickgold.florisboard.dictate.wear.DictateWearPublisher
 import dev.patrickgold.florisboard.ime.clipboard.ClipboardManager
 import dev.patrickgold.florisboard.ime.core.SubtypeManager
+import dev.patrickgold.florisboard.ime.core.TrilingualDefaultsMigrator
 import dev.patrickgold.florisboard.ime.dictionary.DictionaryManager
 import dev.patrickgold.florisboard.ime.editor.EditorInstance
 import dev.patrickgold.florisboard.ime.keyboard.KeyboardManager
@@ -118,6 +119,11 @@ class FlorisApplication : Application() {
             DictateLegacyMigrator.migratePromptsActionIfNeeded(this@FlorisApplication)
             DictateLegacyMigrator.migratePromptsLayoutToRowIfNeeded()
             DictateLegacyMigrator.reofferRateAndDonateIfNeeded()
+            DictateLegacyMigrator.retireIncognitoQuickActionIfNeeded()
+            DictateLegacyMigrator.migrateSpaceLongPressSwitchIfNeeded()
+            // Must run after upstream migrations: the fork intentionally uses the compact prompt panel
+            // and guarantees EN / 國 / 粵 profiles even for users upgrading from the scaffold APK.
+            TrilingualDefaultsMigrator.migrateIfNeeded()
             preferenceStoreLoaded.value = true
             // Keep the Wear OS companion's settings snapshot fresh: re-publish whenever a watch-relevant
             // phone setting changes (#106), so the watch reflects accent/provider/key/prompt automatically.

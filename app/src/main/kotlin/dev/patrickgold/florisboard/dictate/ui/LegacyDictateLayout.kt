@@ -125,6 +125,7 @@ import dev.patrickgold.florisboard.ime.text.key.KeyCode
 import dev.patrickgold.florisboard.ime.text.keyboard.TextKeyData
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.keyboardManager
+import dev.patrickgold.florisboard.ime.theme.keyboardAccent
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -149,6 +150,19 @@ object LegacyLayoutState {
     // SWIPE-mode swipe-toggle checks this and steps aside so those keys keep their own cursor-move /
     // delete swipe gestures instead of flipping back to the dictation UI (issue #188).
     val spaceOrDeleteTouch = MutableStateFlow(false)
+
+    // Same idea for the candidate strip. The Chinese candidate row scrolls horizontally, and a long
+    // phrase sits past the right edge — but SWIPE mode intercepts horizontal drags on the Initial pass
+    // and consumes them, so swiping the candidates flipped to the dictation panel instead of scrolling
+    // and the buried candidate could not be reached at all. Set only while the row is actually
+    // scrollable, so the swipe-anywhere gesture is untouched everywhere else.
+    val candidatesTouch = MutableStateFlow(false)
+
+    // True from the moment a long-press character popup (ö, ǔ, ñ, the hint symbols) opens until the
+    // finger lifts. Picking ö means sliding sideways across the popup, and a slide past 56dp flipped
+    // the keyboard to the dictation panel mid-pick, losing the character (five holds of
+    // `o` in a row that produced nothing). The swipe-toggle sees this and stands aside for the gesture.
+    val popupTouch = MutableStateFlow(false)
 }
 
 /** Which full-panel overlay (if any) replaces the legacy layout. Emoji uses the app's own MEDIA panel. */
@@ -205,6 +219,10 @@ fun Modifier.legacySwipeToggle(
             // On the modern keyboard, let space/backspace keep their own swipe gestures (issue #188): if
             // the finger came down on one of those keys, step aside instead of flipping keyboards.
             if (intercept && LegacyLayoutState.spaceOrDeleteTouch.value) break
+            // Likewise for a scrollable candidate row: the strip owns its own horizontal gesture.
+            if (intercept && LegacyLayoutState.candidatesTouch.value) break
+            // And once a long-press character popup is open: sliding across it picks a character.
+            if (intercept && LegacyLayoutState.popupTouch.value) break
             totalDx += change.position.x - change.previousPosition.x
             totalDy += change.position.y - change.previousPosition.y
             if (abs(totalDx) > thresholdPx && abs(totalDx) > abs(totalDy) * 1.5f) {
@@ -236,7 +254,7 @@ fun LegacyDictateLayout(
     val prefs by FlorisPreferenceStore
     val prompts by DictateController.prompts.collectAsState()
     val dictateState by DictateController.state.collectAsState()
-    val accent by prefs.theme.accentColor.collectAsState()
+    val accent = keyboardAccent()
     val rewordingEnabled by prefs.dictate.rewordingEnabled.collectAsState()
     val promptRows by prefs.dictate.legacyPromptRows.collectAsState()
 
@@ -488,7 +506,8 @@ private fun LegacyActionKey(
 
 /**
  * The language action: shows the active dictation language (globe for auto-detect, else the short code).
- * Tap cycles through the selected languages; long-press opens a picker — mirrors the Smartbar chip.
+ * Tap cycles through the selected languages, or opens the list when there are many; long-press always opens it.
+ * Mirrors the Smartbar chip.
  */
 @Composable
 private fun LegacyLanguageKey(modifier: Modifier) {
@@ -503,7 +522,9 @@ private fun LegacyLanguageKey(modifier: Modifier) {
             code = KeyCode.NOOP,
             modifier = Modifier.fillMaxSize(),
             onLongClick = { if (selection.size > 1) menuOpen = true },
-            onClick = { DictateController.cycleLanguage() },
+            onClick = {
+                if (selection.size > DictateLanguages.MAX_STEPS) menuOpen = true else DictateController.cycleLanguage()
+            },
         ) { fg ->
             if (active.code == DictateLanguages.DETECT) {
                 Icon(Icons.Default.Language, contentDescription = stringRes(R.string.dictate__language_detect), tint = fg, modifier = Modifier.size(22.dp))
@@ -769,7 +790,7 @@ private fun LegacyEnterKey(
 ) {
     val prefs by FlorisPreferenceStore
     val feedback = LocalInputFeedbackController.current
-    val accent by prefs.theme.accentColor.collectAsState()
+    val accent = keyboardAccent()
     val charsRaw by prefs.dictate.enterLongPressChars.collectAsState()
     val chars = remember(charsRaw) { parseEnterChars(charsRaw) }
 

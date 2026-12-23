@@ -218,7 +218,8 @@ class FlorisLocale private constructor(val base: Locale) {
      */
     val supportsCapitalization: Boolean
         get() = when (language) {
-            "zh", "ko", "th", "bn", "hi" -> false
+            // "yue" (Cantonese) is written in Han characters and has no letter case, same as "zh".
+            "zh", "yue", "ko", "th", "bn", "hi" -> false
             else -> true
         }
 
@@ -228,7 +229,10 @@ class FlorisLocale private constructor(val base: Locale) {
      */
     val supportsAutoSpace: Boolean
         get() = when (language) {
-            "zh", "ko", "jp", "th" -> false
+            // "yue" is Cantonese: like Mandarin ("zh") it is written without spaces between words, so
+            // candidate commits must not auto-append a phantom space (that produced a trailing space
+            // after every Cantonese word).
+            "zh", "yue", "ko", "jp", "th" -> false
             else -> true
         }
 

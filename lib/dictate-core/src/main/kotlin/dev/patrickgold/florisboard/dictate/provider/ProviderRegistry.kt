@@ -38,6 +38,12 @@ data class ProviderPreset(
      */
     val curatedChatModels: List<String> = emptyList(),
     val curatedTranscriptionModels: List<String> = emptyList(),
+    /**
+     * Audio-input chat models suitable for the single-call `chat/completions` path. Kept separate from
+     * dedicated STT models because the two families use different endpoints even though both consume
+     * audio. The live catalog is still merged on top when it reports input modalities.
+     */
+    val curatedAudioChatModels: List<String> = emptyList(),
     /** Wire format of this provider's speech-to-text endpoint (OpenRouter differs – see [TranscriptionApi]). */
     val transcriptionApi: TranscriptionApi = TranscriptionApi.OPENAI_MULTIPART,
     /**
@@ -74,21 +80,28 @@ object ProviderRegistry {
         capabilities = CHAT_AND_STT,
         supportsDynamicModels = true,
         apiKeyUrl = "https://platform.openai.com/api-keys",
-        defaultChatModel = "gpt-4o-mini",
-        defaultTranscriptionModel = "gpt-4o-mini-transcribe",
+        // gpt-4o-mini and the rest of the old list are switched off on 2027-01-14 and the gpt-4o
+        // transcribers on 2027-02-26 (OpenAiModelRetirements, which also reroutes a stored choice).
+        // gpt-6-luna is OpenAI's named replacement and its cheapest model; it goes out at reasoning none.
+        defaultChatModel = "gpt-6-luna",
+        defaultTranscriptionModel = "gpt-transcribe",
         curatedChatModels = listOf(
-            "gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "gpt-4.1-nano",
+            "gpt-6-luna", "gpt-6.2-sol",
         ),
         curatedTranscriptionModels = listOf(
-            "gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1",
+            "gpt-transcribe",
         ),
-        // Realtime (#128): wss /v1/realtime?intent=transcription. gpt-realtime-whisper is the natively
-        // streaming model (emits deltas); the -transcribe models are more accurate but final-only.
+        curatedAudioChatModels = listOf(
+            "gpt-audio-1.5",
+        ),
+        // Realtime (#128): wss /v1/realtime?intent=transcription. GPT Live Transcribe is OpenAI's
+        // recommended continuously streaming model; keep the previous models available for accounts
+        // that explicitly selected them.
         supportsRealtime = true,
         realtimeApi = RealtimeApi.OPENAI,
-        defaultRealtimeModel = "gpt-realtime-whisper",
+        defaultRealtimeModel = "gpt-live-transcribe",
         curatedRealtimeModels = listOf(
-            "gpt-realtime-whisper", "gpt-4o-transcribe", "gpt-4o-mini-transcribe",
+            "gpt-live-transcribe", "gpt-transcribe", "gpt-realtime-whisper",
         ),
     )
 
@@ -124,12 +137,12 @@ object ProviderRegistry {
         // OpenRouter exposes hundreds of models (incl. Claude, Gemini, Llama …); users pick from the
         // live catalog. This is just a safe default to start with and is fully user-overridable.
         defaultChatModel = "openai/gpt-4o-mini",
-        defaultTranscriptionModel = "openai/whisper-large-v3",
+        defaultTranscriptionModel = "qwen/qwen3-asr-flash-2026-02-10",
         // Dedicated STT models (MAI-Transcribe, Whisper, Parakeet, …) are discovered live now: the picker
         // queries /models?output_modalities=all and classifies audio→transcription entries (issue #157).
         // This short curated list is just an offline baseline shown before a catalog fetch / without a key.
         curatedTranscriptionModels = listOf(
-            "microsoft/mai-transcribe-1.5",
+            "qwen/qwen3-asr-flash-2026-02-10", "microsoft/mai-transcribe-1.5",
             "openai/gpt-4o-transcribe", "openai/whisper-large-v3",
         ),
         // Attribution headers recommended by OpenRouter: both are used for app ranking and some routes

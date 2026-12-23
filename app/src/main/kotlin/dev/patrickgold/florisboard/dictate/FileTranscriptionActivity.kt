@@ -10,6 +10,7 @@
 
 package dev.patrickgold.florisboard.dictate
 
+import android.annotation.SuppressLint
 import android.os.Bundle
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -30,6 +31,10 @@ import dev.patrickgold.florisboard.app.FlorisPreferenceStore
  * only thing guaranteed to survive that and a synchronous, race-free signal. When the keyboard next
  * regains focus, [DictateController.consumePendingFileTranscription] picks the file up.
  */
+// This is ComponentActivity (androidx.activity 1.13), not FragmentActivity. The lint detector
+// incorrectly demands an otherwise-unused Fragment dependency merely because both expose the same
+// Activity Result API; suppress that false positive instead of adding a runtime library we do not use.
+@SuppressLint("InvalidFragmentVersionForActivityResult")
 class FileTranscriptionActivity : ComponentActivity() {
 
     private val prefs by FlorisPreferenceStore

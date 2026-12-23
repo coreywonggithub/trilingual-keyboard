@@ -21,12 +21,17 @@ import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.emoji2.text.EmojiCompat
 
 class FlorisEditorInfo private constructor(val base: EditorInfo) {
+    private val prefs by dev.patrickgold.florisboard.app.FlorisPreferenceStore
+
     val inputAttributes = InputAttributes.wrap(base.inputType)
 
     val imeOptions = ImeOptions.wrap(base.imeOptions)
 
+    // A TYPE_NULL field normally means "no composing" (raw key events only), which breaks pinyin in some
+    // apps' search boxes (e.g. Shopee). When composeInNullFields is on we treat such fields as rich text so
+    // the composing region — and therefore Chinese conversion — works, mirroring Gboard's behaviour.
     val isRichInputEditor: Boolean
-        get() = inputAttributes.type != InputAttributes.Type.NULL
+        get() = inputAttributes.type != InputAttributes.Type.NULL || prefs.keyboard.composeInNullFields.get()
 
     val isRawInputEditor: Boolean
         get() = !isRichInputEditor

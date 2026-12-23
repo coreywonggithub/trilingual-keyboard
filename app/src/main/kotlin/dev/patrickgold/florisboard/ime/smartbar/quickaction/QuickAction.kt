@@ -108,6 +108,7 @@ fun QuickAction.computeDisplayName(evaluator: ComputingEvaluator): String {
             // TODO: In the future this will be merged into the resize keyboard panel, for now it is a separate action
             KeyCode.TOGGLE_COMPACT_LAYOUT -> R.string.quick_action__one_handed_mode
             KeyCode.TOGGLE_RESIZE_MODE -> R.string.quick_action__resize_mode
+            KeyCode.TOGGLE_SPLIT_LAYOUT -> R.string.quick_action__split_layout
             KeyCode.DRAG_MARKER -> if (evaluator.state.debugShowDragAndDropHelpers) {
                 R.string.quick_action__drag_marker
             } else {
@@ -153,6 +154,7 @@ fun QuickAction.computeTooltip(evaluator: ComputingEvaluator): String {
             // TODO: In the future this will be merged into the resize keyboard panel, for now it is a separate action
             KeyCode.TOGGLE_COMPACT_LAYOUT -> R.string.quick_action__one_handed_mode__tooltip
             KeyCode.TOGGLE_RESIZE_MODE -> R.string.quick_action__resize_mode__tooltip
+            KeyCode.TOGGLE_SPLIT_LAYOUT -> R.string.quick_action__split_layout__tooltip
             KeyCode.DRAG_MARKER -> if (evaluator.state.debugShowDragAndDropHelpers) {
                 R.string.quick_action__drag_marker__tooltip
             } else {

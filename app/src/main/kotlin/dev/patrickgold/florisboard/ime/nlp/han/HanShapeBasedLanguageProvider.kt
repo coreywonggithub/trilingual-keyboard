@@ -303,4 +303,8 @@ class HanShapeBasedLanguageProvider(val context: Context) : SpellingProvider, Su
 
     override val forcesSuggestionOn
         get() = true
+
+    // determineLocalComposing reads keyCode, which create() fills in from the language packs.
+    override val determinesComposingWithoutLoading: Boolean
+        get() = false
 }

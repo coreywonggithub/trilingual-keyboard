@@ -48,8 +48,17 @@ import dev.patrickgold.jetpref.material.ui.JetPrefAlertDialog
 import kotlinx.coroutines.launch
 import org.florisboard.lib.compose.stringRes
 
-/** Whether the picker is choosing a speech-to-text or a chat/rewording model. */
-enum class ModelKind { TRANSCRIPTION, CHAT }
+/** Which endpoint role the selected model must support. */
+enum class ModelKind {
+    /** Dedicated speech-to-text model served by an audio transcription endpoint. */
+    TRANSCRIPTION,
+
+    /** Text chat/rewording model. */
+    CHAT,
+
+    /** Audio-input chat model served by Chat Completions for the single-call path. */
+    AUDIO_CHAT,
+}
 
 /**
  * A searchable model picker. Combines the provider's curated, known-good models (offline) with the
@@ -131,17 +140,23 @@ fun ModelPickerDialog(
     val curated = when (kind) {
         ModelKind.TRANSCRIPTION -> preset.curatedTranscriptionModels
         ModelKind.CHAT -> preset.curatedChatModels
+        ModelKind.AUDIO_CHAT -> preset.curatedAudioChatModels
     }
     val candidates = remember(curated, fetched, audioModelIds, transcriptionModelIds, query, current) {
         // Gemini transcribes via its multimodal chat models (no STT-tagged ids exist), so its live STT
         // catalog is the chat catalog rather than the keyword-filtered subset.
-        val liveKind = if (preset.id == "gemini") ModelKind.CHAT else kind
+        val liveKind = if (preset.id == "gemini" && kind == ModelKind.TRANSCRIPTION) {
+            ModelKind.CHAT
+        } else {
+            kind
+        }
         // For transcription, also include models the catalog flagged by MODALITY — both audio-input chat
         // models (#132) and dedicated STT models (#157) — so they surface even when the id doesn't match
         // the name heuristic (e.g. OpenRouter's mai-transcribe / parakeet / chirp).
         val audioForTranscription =
             if (kind == ModelKind.TRANSCRIPTION) audioModelIds + transcriptionModelIds else emptyList()
-        (curated + audioForTranscription + fetched.filter { matchesKind(it, liveKind) } + current)
+        val audioForChat = if (kind == ModelKind.AUDIO_CHAT) audioModelIds else emptyList()
+        (curated + audioForTranscription + audioForChat + fetched.filter { matchesKind(it, liveKind) } + current)
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
@@ -254,5 +269,6 @@ private fun matchesKind(id: String, kind: ModelKind): Boolean {
         ModelKind.CHAT -> !isStt &&
             !l.contains("embedding") && !l.contains("tts") && !l.contains("dall-e") &&
             !l.contains("image") && !l.contains("moderation") && !l.contains("rerank")
+        ModelKind.AUDIO_CHAT -> !isStt && l.contains("audio") && !l.contains("realtime")
     }
 }
