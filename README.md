@@ -23,8 +23,9 @@ was made for that, so I made one. It is free, as it is. Take it, change it, shar
 cycling and no holding. Each has its own color, so you see which one is on without reading.
 
 **Cantonese by Hanyu Pinyin.** Spell each character the way you would in Mandarin and get written Cantonese: `wugai` for
-唔該, `nixibiandu` for 你喺邊度. No tones needed. 國 types Mandarin the same way, in Traditional characters. 注 (Zhuyin, 大千
-layout) can be turned on in the settings.
+唔該, `nixibiandu` for 你喺邊度. No tones needed. Characters whose Mandarin reading few people know also answer to how they
+look or sound: 諗 is `nam`, `lam`, `nian` or `shen`, 踎低 is `maodi`, 曱甴 is `yueyou` or `gazha`. 國 types Mandarin the
+same way, in Traditional characters. 注 (Zhuyin, 大千 layout) can be turned on in the settings.
 
 **Mandarin and Cantonese never get mixed up.** Each has its own dictionary and its own memory. Type `ximi` in 國 and you
 get 洗米, type it in 粵 and you get 係咪. The words you pick in one never change what the other offers you.

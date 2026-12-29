@@ -182,7 +182,7 @@ internal class NativeRimeEngine(private val context: Context) {
     companion object {
         // Bumped whenever the materialised Rime data changes shape; prepareSharedData short-circuits on
         // an unchanged version, so a fix to the dictionary does not reach an existing install without it.
-        private const val DATA_VERSION = "2026.09.08.1"
+        private const val DATA_VERSION = "2026.12.29.3"
 
         /**
          * True for a dictionary row whose committed text is entirely ASCII. Header/comment lines have no
